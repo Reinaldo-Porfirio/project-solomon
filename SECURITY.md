@@ -1,6 +1,6 @@
 # Política de segurança
 
-Solomon é destinado a diagnóstico local e testes de segurança em ativos explicitamente autorizados. As operações de coleta não aplicam hardening nem executam exploits.
+Solomon monitora a rede local e verifica a postura de segurança do próprio Windows, em modo somente leitura. Ele não aplica correções, não executa exploits e não testa sistemas de terceiros.
 
 ## Relatar um problema no framework
 
@@ -10,11 +10,11 @@ Para uma vulnerabilidade do próprio Solomon, utilize o canal privado de reporte
 
 ## Conteúdo permitido no repositório
 
-Código, testes com mocks/dados fictícios, documentação sanitizada e exemplos de escopo desativados. Exemplos devem usar domínios reservados como example.invalid ou example.test, sem autorização de teste a terceiros.
+Código, testes com mocks e dados fictícios e documentação sanitizada. Exemplos usam IPs privados genéricos e domínios reservados como example.test.
 
 ## Dados que ficam locais
 
-Ambientes virtuais, arquivos de ambiente, senhas, tokens, certificados/chaves privadas, escopos de clientes, evidências reais, relatórios, capturas de tráfego, bancos locais, logs, backups e caches não devem ser versionados.
+Ambientes virtuais, arquivos de ambiente, senhas, tokens, community SNMP, certificados e chaves privadas, evidências reais, relatórios, capturas de tráfego, bancos locais, logs, backups e caches não devem ser versionados.
 
 O .gitignore é uma primeira barreira. Confira os arquivos preparados para commit e faça varredura de segredos antes de publicar. Arquivos que já tenham sido versionados não deixam o histórico apenas porque foram adicionados ao .gitignore.
 
@@ -24,6 +24,6 @@ Interrompa o compartilhamento do material, revogue ou substitua a credencial exp
 
 ## Custos e automações
 
-Não habilitar serviços pagos, APIs comerciais, runners com cobrança ou funcionalidades de segurança pagas sem autorização explícita. Este repositório é criado sem workflows de CI e com GitHub Actions desabilitado.
+Não habilitar serviços pagos, APIs comerciais, runners com cobrança ou funcionalidades de segurança pagas sem autorização explícita. O único workflow é o CI gratuito (lint, tipos e testes), sem segredos e com permissão somente de leitura.
 
-O projeto é distribuído sob a licença MIT (ver LICENSE). A licença não autoriza testes contra sistemas de terceiros.
+O projeto é distribuído sob a licença MIT (ver LICENSE).

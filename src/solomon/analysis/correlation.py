@@ -24,16 +24,6 @@ LOCAL_DETAILS = {
         "Verifique se impressão remota é necessária e restrinja o alcance quando apropriado.",
         "Relacione PID do serviço ao socket e repita a coleta.",
     ),
-    "LINUX-FW-001": (
-        "Ausência de filtragem pode ampliar exposição de serviços da máquina.",
-        "Revise regras e requisitos antes de habilitar o firewall.",
-        "Confirme o backend de firewall e repita a auditoria.",
-    ),
-    "LINUX-SSH-001": (
-        "SSH está disponível em uma interface de rede; configuração segura deve ser revisada.",
-        "Revise autenticação, origens permitidas e regras de firewall.",
-        "Confirme bind, firewall e configuração SSH; o listener não prova falha.",
-    ),
 }
 
 

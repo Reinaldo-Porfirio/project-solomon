@@ -14,7 +14,6 @@ def get_platform_detector() -> PlatformDetector:
 
         return WindowsDetector()
 
-    # Default to Ubuntu/Linux detector for all non-Windows systems in this milestone
-    from .linux.ubuntu.detection import UbuntuDetector
-
-    return UbuntuDetector()
+    raise RuntimeError(
+        "Solomon 0.3 supports Windows 10/11 only; Linux support was archived in v0.2-pentest."
+    )

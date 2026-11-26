@@ -4,25 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "solomon"
-version = "0.2.0"
-description = "Windows-first framework for authorized pentesting, read-only local security audits and evidence-based reports."
+version = "0.3.0.dev0"
+description = "Read-only Windows network monitoring and security posture checks with evidence hashes and Zabbix integration."
 readme = "README.md"
 requires-python = ">=3.12"
 license = { text = "MIT" }
 authors = [{ name = "Reinaldo Porfírio Vieira" }]
-keywords = ["security", "pentest", "audit", "bug-bounty", "windows", "diagnostics"]
+keywords = ["security", "monitoring", "audit", "windows", "zabbix", "noc"]
 classifiers = [
     "Programming Language :: Python :: 3.12",
     "License :: OSI Approved :: MIT License",
     "Operating System :: Microsoft :: Windows",
-    "Operating System :: POSIX :: Linux",
     "Topic :: Security",
     "Environment :: Console",
 ]
 dependencies = [
-    "textual>=8.0,<9",
     "psutil>=7.0,<8",
-    "dnspython>=2.8,<3",
 ]
 
 [project.urls]
@@ -52,5 +49,3 @@ ignore = []
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["src"]
-addopts = "-m 'not integration'"
-markers = ["integration: laboratório de rede exclusivamente em loopback"]

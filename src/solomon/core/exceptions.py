@@ -22,7 +22,3 @@ class CollectionError(SolomonException):
 
 class ValidationError(SolomonException):
     pass
-
-
-class ScopeError(SolomonException):
-    pass

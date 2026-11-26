@@ -14,7 +14,7 @@ def get_default_config_dir() -> Path:
             return Path(appdata) / "Solomon"
         return Path.home() / "AppData" / "Roaming" / "Solomon"
     else:
-        # Assume Linux/macOS
+        # Non-Windows is unsupported in 0.3; kept so config tests run anywhere.
         return Path.home() / ".config" / "solomon"
 
 

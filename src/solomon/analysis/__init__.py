@@ -1,5 +1,5 @@
-"""Import built-in rules for CLI, TUI and library use alike."""
+"""Import built-in rules so the CLI and library register them alike."""
 
-from . import linux_rules, windows_rules
+from . import windows_rules
 
-__all__ = ["linux_rules", "windows_rules"]
+__all__ = ["windows_rules"]

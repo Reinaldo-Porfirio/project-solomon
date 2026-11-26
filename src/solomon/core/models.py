@@ -8,12 +8,10 @@ from .exceptions import (
     CollectionError,
     ConfigurationError,
     PrivilegeError,
-    ScopeError,
     SolomonException,
     ValidationError,
 )
 from .findings import Finding, FindingSeverity, FindingStatus
-from .scope import Asset, EngagementPolicy, Scope
 from .scoring import HealthScore, RiskFactor, RiskScore
 
 __all__ = [
@@ -21,9 +19,6 @@ __all__ = [
     "Finding",
     "FindingSeverity",
     "FindingStatus",
-    "Scope",
-    "Asset",
-    "EngagementPolicy",
     "RiskScore",
     "HealthScore",
     "RiskFactor",
@@ -33,5 +28,4 @@ __all__ = [
     "PrivilegeError",
     "CollectionError",
     "ValidationError",
-    "ScopeError",
 ]

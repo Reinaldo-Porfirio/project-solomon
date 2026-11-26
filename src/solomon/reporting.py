@@ -11,7 +11,7 @@ from typing import Any
 
 from solomon import __version__
 from solomon.core.evidence import Evidence
-from solomon.pentest.transport.base import Redactor
+from solomon.core.redaction import Redactor
 
 
 def serializable(value: Any) -> Any:
@@ -39,11 +39,8 @@ def _digest(evidence: dict[str, Any]) -> str:
 def prepare_report(result: dict[str, Any]) -> dict[str, Any]:
     serialized = serializable(result)
     report = Redactor.redact_data(serialized)
-    # Report identifiers and authorization metadata are not authentication secrets.
+    # Report identifiers are not authentication secrets.
     report["session_id"] = serialized.get("session_id", "report")
-    if isinstance(serialized.get("engagement"), dict):
-        for key in ("authorization_status", "authorization_reference"):
-            report["engagement"][key] = Redactor.redact_data(serialized["engagement"].get(key, ""))
     report.setdefault("schema_version", 1)
     report.setdefault("solomon_version", __version__)
     for evidence in report.get("evidence", []):
@@ -115,24 +112,10 @@ def render_markdown(report: dict[str, Any]) -> str:
         f"- Início (UTC): {safe(report.get('started_at', ''))}",
         f"- Fim (UTC): {safe(report.get('ended_at', ''))}",
         f"- Nota das verificações coletadas: {_health_label(report)}",
-        f"- Requisições/operações contabilizadas: {report.get('requests_used', 0)}",
         "",
-        "## Escopo e autorização",
+        "## Cobertura e limitações",
         "",
     ]
-    engagement = report.get("engagement", {})
-    lines.extend(
-        [
-            f"- Programa: {safe(engagement.get('name', 'auditoria local'))}",
-            f"- Referência de autorização: "
-            f"{safe(engagement.get('authorization_reference', 'local'))}",
-            f"- Incluídos: {safe(engagement.get('scope', {}).get('included', []))}",
-            f"- Excluídos: {safe(engagement.get('scope', {}).get('excluded', []))}",
-            "",
-            "## Cobertura e limitações",
-            "",
-        ]
-    )
     for module, status in report.get("status", {}).items():
         lines.append(f"- {safe(module)}: {safe(status)}")
     for check in report.get("checks", []):
@@ -253,7 +236,6 @@ def render_html(report: dict[str, Any]) -> str:
         for item in report.get("checks", [])
     )
     limitations = "".join(f"<li>{_escape(item)}</li>" for item in report.get("limitations", []))
-    scope = json.dumps(report.get("engagement", {}), ensure_ascii=False, indent=2)
     overview = _escape(json.dumps(counts, ensure_ascii=False))
     all_evidence = _escape(json.dumps(report.get("evidence", []), ensure_ascii=False, indent=2))
     return f"""<!doctype html>
@@ -280,11 +262,9 @@ h1,h3{{color:#174c40}}pre{{background:#eee}}article{{break-inside:avoid}}}}
 <p>Sessão: {_escape(report.get("session_id"))} · {_escape(report.get("session_status"))}</p>
 <p>Alvo: {_escape(report.get("target"))}</p>
 <p>Início UTC: {_escape(report.get("started_at"))}<br>Fim UTC: {_escape(report.get("ended_at"))}</p>
-<p>Nota das verificações coletadas: {_escape(_health_label(report))}<br>
-Operações contabilizadas: {_escape(report.get("requests_used", 0))}</p>
-<p>Achados: {overview}</p><p class="muted">A nota não certifica a segurança geral do alvo.
-Observações e candidatos precisam de validação contextual para bug bounty.</p></section>
-<section><h2>Escopo e autorização</h2><pre>{_escape(scope)}</pre></section>
+<p>Nota das verificações coletadas: {_escape(_health_label(report))}</p>
+<p>Achados: {overview}</p>
+<p class="muted">A nota não certifica a segurança geral do alvo.</p></section>
 <section><h2>Cobertura e limitações</h2><ul>{limitations}</ul>
 <table><thead><tr><th>Módulo</th><th>Alvo</th><th>Estado</th><th>Detalhe</th></tr></thead>
 <tbody>{checks}</tbody></table></section>

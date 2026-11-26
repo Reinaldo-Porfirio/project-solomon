@@ -1,5 +1,7 @@
 # Operação no Windows
 
+> Estado da v0.3 em reconstrução: estes comandos são os da auditoria herdada da v0.2. O fluxo novo (`solomon check`, `solomon run`) chega nas Fases 1 e 2 de [PLANEJAMENTO.md](PLANEJAMENTO.md).
+
 ## Requisitos e instalação
 
 Validado em Windows 11, Python 3.12.10, PowerShell e usuário comum. O núcleo destina-se também a Windows 10; essa versão do Windows ainda não foi testada fisicamente nesta entrega.
@@ -21,19 +23,6 @@ powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1 
 
 Não é necessário ativar a virtualenv: `solomon.cmd` usa diretamente o interpretador local, habilita UTF-8 e preserva o código de saída.
 
-## Interface
-
-```powershell
-.\solomon.cmd
-```
-
-- Máquina: diagnóstico local em segundo plano, estado por coletor e quantidade de evidências.
-- Auditoria: resultado das regras locais; selecione uma linha para examinar o achado.
-- Pentest: arquivo JSON de escopo, alvo, módulos e pasta de saída. **Validar plano** não usa rede; **Executar coleta** realiza somente operações permitidas pelo arquivo.
-- `q`: sair; `r`: atualizar evidências locais.
-
-A interface não assume um alvo externo, não cria autorização automaticamente e não testa `example.com` ao abrir.
-
 ## Coletores Windows
 
 | Área | Coleta | Limitação |
@@ -53,7 +42,6 @@ Os processos PowerShell são não interativos, não abrem janelas, usam UTF-8 e 
 ```powershell
 .\solomon.cmd diagnostics
 .\solomon.cmd audit --output reports\windows
-.\solomon.cmd demo
 ```
 
 Os relatórios ficam em uma subpasta por sessão. Abra `report.html` no navegador local. Ele não usa CDN, fontes externas, scripts ou recursos remotos.
@@ -68,8 +56,5 @@ Os relatórios ficam em uma subpasta por sessão. Abra `report.html` no navegado
 | FAILED/NOT_AVAILABLE em serviços/rotas/firewall | Confira PowerShell, cmdlets disponíveis e detalhes da coleta |
 | INSUFFICIENT_PRIVILEGES | O coletor não tem acesso; use conta adequada somente quando necessário |
 | PARTIAL em armazenamento | Confira o volume citado: mídia ausente, volume protegido ou falta de acesso |
-| BLOCKED_POLICY com IP local | Inclua explicitamente o IP/CIDR e a porta no escopo |
-| Erro de certificado HTTPS | Corrija cadeia/nome/relógio; o Solomon mantém a validação habilitada |
-| Sessão parcial com DNS/portas bloqueados | Uma URL exata pode autorizar apenas HTTP/TLS naquela URL; ajuste os módulos |
 
-Códigos de saída: `0` para execução concluída ou planejamento; `2` para erro/bloqueio/sessão remota parcial; `130` para interrupção pelo usuário. Uma auditoria local com lacunas termina com `0` e registra PARTIAL no relatório.
+Códigos de saída: `0` para execução concluída; `2` para erro; `130` para interrupção pelo usuário. Uma auditoria local com lacunas termina com `0` e registra PARTIAL no relatório.

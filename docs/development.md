@@ -1,40 +1,29 @@
 # Desenvolvimento
 
-## Instalação gratuita
+## Instalação
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1 -Dev
 ```
 
-O projeto usa Python 3.12+, Textual, psutil e dnspython. Dependências de desenvolvimento: pytest, Ruff e mypy. O arquivo requirements-tested.txt registra versões diretas verificadas; pyproject.toml define as faixas suportadas. Não integrar APIs pagas ou recursos com cobrança sem mudar a restrição explícita do projeto.
+Python 3.12+ e psutil. Dependências de desenvolvimento: pytest, Ruff e mypy. `requirements-tested.txt` registra as versões diretas verificadas; `pyproject.toml` define as faixas suportadas. Nada de APIs pagas ou recursos com cobrança.
 
-## Verificação
+## Verificação (a mesma do CI)
 
 ```powershell
-.\.venv\Scripts\python.exe -m pytest -q
-.\.venv\Scripts\python.exe -m pytest -q -m integration
 .\.venv\Scripts\python.exe -m ruff check src tests
 .\.venv\Scripts\python.exe -m ruff format --check src tests
 .\.venv\Scripts\python.exe -m mypy src --ignore-missing-imports
-.\.venv\Scripts\python.exe -m pip check
+.\.venv\Scripts\python.exe -m pytest -q
 ```
 
-A suíte padrão exclui integration e usa mocks para rede/plataforma. O teste de integração cria somente um servidor loopback temporário, sem alterar firewall, registro, serviços ou conectividade do sistema.
-
-O mypy atual verifica o código com imports de bibliotecas sem stubs tolerados. O modo strict para todos os handlers legados ainda não está concluído.
+O workflow `.github/workflows/ci.yml` roda esses passos no `windows-latest` a cada push e pull request. Os testes usam mocks para plataforma e rede: o CI não lê nada da máquina do runner além do que o próprio teste fornece.
 
 ## Regras para novas funcionalidades
 
-1. Coletores produzem Evidence e estados de cobertura; não fabricam vulnerabilidade a partir de serviço/porta.
-2. Toda rede de pentest passa pelos transportes; scanners não abrem socket/urllib/ssl diretamente.
-3. Novos transportes respeitam guard, IPs resolvidos, timeout, orçamento e redaction.
-4. Regras analíticas são puras, com IDs estáveis e evidência suficiente; inclua casos negativos relevantes.
-5. Achados documentam impacto, reprodução, correção e limites, além de gravidade/confiança.
-6. Testes de falha, bloqueio, redaction e falsos positivos são tão importantes quanto os de sucesso.
-7. Use saídas estruturadas dos provedores Windows; não use shell=True nem alvos interpolados em PowerShell.
-8. Relatórios recebem conteúdo não confiável; mantenha escape e ausência de recursos externos.
-9. Mantenha hardening separado da coleta. Não adicionar alterações reais sem plano/backup/rollback.
-
-## Organização incremental
-
-Prioridades e critérios da evolução estão em project-review.md. Preserve funcionalidades existentes, atualize documentação da capacidade real e não prometa módulos ainda reservados.
+1. Somente leitura: nenhuma coleta altera o Windows. Correções são mostradas, nunca executadas.
+2. Coletores produzem `Evidence` com hash e estado de cobertura. Falta de dado vira "não verificado", nunca aprovado.
+3. Use saídas estruturadas do PowerShell (`ConvertTo-Json`); nada de `shell=True` ou valores interpolados em comandos.
+4. Toda verificação tem teste com caso que passa, caso que falha e falsos positivos conhecidos.
+5. Relatórios e envios ao Zabbix recebem conteúdo não confiável: mantenha escape e redação de segredos.
+6. O escopo da v0.3 está em [PLANEJAMENTO.md](PLANEJAMENTO.md). Ideias fora dele vão para o backlog do documento.
