@@ -1,0 +1,107 @@
+# Proteção contra malware e credenciais. Todas as coletas funcionam sem administrador.
+
+[[check]]
+id = "WIN-DEF-001"
+title = "Antivírus em tempo real ativo"
+category = "protecao"
+severity = "alta"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$products = @(Get-CimInstance -Namespace 'root/SecurityCenter2' -ClassName AntiVirusProduct)
+$active = @($products | Where-Object { ($_.productState -band 0x1000) -ne 0 })
+[pscustomobject]@{
+    AnyEnabled = ($active.Count -gt 0)
+    Active = @($active | ForEach-Object { [string]$_.displayName } | Select-Object -First 5)
+}
+'''
+pass = [{ field = "AnyEnabled", op = "eq", value = true }]
+expected = "Um antivírus com proteção em tempo real ligada"
+observed = "Ativos: {Active}"
+why = "Sem proteção em tempo real, um arquivo malicioso baixado ou recebido roda sem que nada o examine antes."
+fix_steps = [
+    "Abra Segurança do Windows › Proteção contra vírus e ameaças.",
+    "Em Configurações de proteção, ligue a Proteção em tempo real.",
+]
+fix_command = "Set-MpPreference -DisableRealtimeMonitoring $false"
+references = ["Microsoft Defender Antivirus: proteção sempre ativa"]
+limitations = "Lê o Centro de Segurança do Windows, que reconhece antivírus de qualquer fornecedor. Não existe em edições Windows Server."
+
+[[check]]
+id = "WIN-DEF-002"
+title = "Assinaturas do Defender atualizadas"
+category = "protecao"
+severity = "media"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$s = Get-SolomonCached 'mp' { try { Get-MpComputerStatus } catch { $null } }
+if ($null -eq $s) { return [pscustomobject]@{ AMRunningMode = 'Unavailable' } }
+[pscustomobject]@{
+    AMRunningMode = if ($s.AMRunningMode) { [string]$s.AMRunningMode } else { 'Normal' }
+    SignatureAgeDays = [int]$s.AntivirusSignatureAge
+}
+'''
+applicable_if = [{ field = "AMRunningMode", op = "eq", value = "Normal" }]
+pass = [{ field = "SignatureAgeDays", op = "lte", value = 1 }]
+warn = [{ field = "SignatureAgeDays", op = "lte", value = 3 }]
+expected = "Assinaturas com no máximo 1 dia"
+observed = "{SignatureAgeDays} dia(s) desde a última atualização"
+why = "Assinaturas velhas não reconhecem ameaças recentes. O Defender costuma atualizá-las várias vezes por dia."
+fix_steps = [
+    "Abra Segurança do Windows › Proteção contra vírus e ameaças.",
+    "Clique em Atualizações de proteção › Verificar atualizações.",
+]
+fix_command = "Update-MpSignature"
+fix_requires_admin = false
+limitations = "Só se aplica quando o Defender é o antivírus ativo (modo Normal)."
+
+[[check]]
+id = "WIN-DEF-003"
+title = "Proteção contra adulteração do Defender"
+category = "protecao"
+severity = "media"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$s = Get-SolomonCached 'mp' { try { Get-MpComputerStatus } catch { $null } }
+if ($null -eq $s) { return [pscustomobject]@{ AMRunningMode = 'Unavailable' } }
+[pscustomobject]@{
+    AMRunningMode = if ($s.AMRunningMode) { [string]$s.AMRunningMode } else { 'Normal' }
+    TamperProtected = [bool]$s.IsTamperProtected
+}
+'''
+applicable_if = [{ field = "AMRunningMode", op = "eq", value = "Normal" }]
+pass = [{ field = "TamperProtected", op = "eq", value = true }]
+expected = "Proteção contra adulteração ligada"
+observed = "Ligada: {TamperProtected}"
+why = "Impede que um programa malicioso desligue o Defender antes de agir."
+fix_steps = [
+    "Abra Segurança do Windows › Proteção contra vírus e ameaças › Gerenciar configurações.",
+    "Ligue a Proteção contra adulteração.",
+]
+fix_requires_admin = false
+limitations = "Só pode ser ligada pela interface do Windows ou por gerenciamento corporativo; não há comando."
+
+[[check]]
+id = "WIN-LSA-001"
+title = "Proteção da LSA (RunAsPPL)"
+category = "protecao"
+severity = "media"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$p = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Lsa' -ErrorAction SilentlyContinue
+[pscustomobject]@{ RunAsPPL = if ($null -ne $p.RunAsPPL) { [int]$p.RunAsPPL } else { 0 } }
+'''
+pass = [{ field = "RunAsPPL", op = "in", value = [1, 2] }]
+expected = "RunAsPPL = 1 ou 2"
+observed = "RunAsPPL = {RunAsPPL}"
+why = "Protege o processo que guarda as credenciais do Windows (lsass) contra leitura por ferramentas de roubo de senha."
+fix_steps = [
+    "Abra Segurança do Windows › Segurança do dispositivo › Isolamento de núcleo.",
+    "Ligue a Proteção da Autoridade de Segurança Local e reinicie.",
+]
+fix_command = "reg add HKLM\\SYSTEM\\CurrentControlSet\\Control\\Lsa /v RunAsPPL /t REG_DWORD /d 2 /f"
+references = ["Microsoft: Configurar proteção adicional da LSA"]
+limitations = "Drivers ou plug-ins antigos de autenticação podem não ser compatíveis; o Windows avisa no log de eventos."

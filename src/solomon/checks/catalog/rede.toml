@@ -1,0 +1,170 @@
+# Rede e serviços expostos. Coletas sem administrador.
+
+[[check]]
+id = "WIN-FW-001"
+title = "Firewall ativo nos três perfis"
+category = "rede"
+severity = "alta"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$profiles = @(Get-NetFirewallProfile -PolicyStore ActiveStore)
+$allow = @($profiles | Where-Object { $_.DefaultInboundAction.ToString() -eq 'Allow' })
+[pscustomobject]@{
+    EnabledProfiles = @($profiles | Where-Object { $_.Enabled.ToString() -eq 'True' }).Count
+    TotalProfiles = $profiles.Count
+    InboundAllowCount = $allow.Count
+}
+'''
+pass = [
+    { field = "EnabledProfiles", op = "eq", value = 3 },
+    { field = "InboundAllowCount", op = "eq", value = 0 },
+]
+expected = "3 perfis ativos, entrada bloqueada por padrão"
+observed = "{EnabledProfiles} de {TotalProfiles} perfis ativos; {InboundAllowCount} liberando entrada"
+why = "O firewall bloqueia conexões que chegam sem você ter pedido. Um perfil desligado expõe todos os serviços do PC na rede em que você estiver."
+fix_steps = ["Abra Segurança do Windows › Firewall e proteção de rede e ligue os três perfis."]
+fix_command = "Set-NetFirewallProfile -Profile Domain,Private,Public -Enabled True -DefaultInboundAction Block"
+limitations = "Lê a configuração efetiva (ActiveStore), já com políticas aplicadas."
+
+[[check]]
+id = "WIN-SMB-001"
+title = "SMBv1 desativado"
+category = "rede"
+severity = "alta"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$base = 'HKLM:\SYSTEM\CurrentControlSet\Services'
+$server = Get-ItemProperty -Path "$base\srv" -ErrorAction SilentlyContinue
+$param = (Get-ItemProperty -Path "$base\LanmanServer\Parameters" -ErrorAction SilentlyContinue).SMB1
+$client = Get-ItemProperty -Path "$base\mrxsmb10" -ErrorAction SilentlyContinue
+[pscustomobject]@{
+    Smb1Server = [bool](($null -ne $server) -and ($server.Start -ne 4) -and ($param -ne 0))
+    Smb1Client = [bool](($null -ne $client) -and ($client.Start -ne 4))
+}
+'''
+pass = [
+    { field = "Smb1Server", op = "eq", value = false },
+    { field = "Smb1Client", op = "eq", value = false },
+]
+expected = "Servidor e cliente SMBv1 ausentes ou desligados"
+observed = "Servidor SMBv1: {Smb1Server} · cliente SMBv1: {Smb1Client}"
+why = "O SMBv1 é o protocolo explorado pelo WannaCry. Nenhum Windows atual precisa dele."
+fix_steps = [
+    "Abra o PowerShell como administrador.",
+    "Remova o recurso com o comando abaixo e reinicie.",
+]
+fix_command = "Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol -NoRestart"
+references = ["Microsoft: Como detectar, ativar e desativar SMBv1"]
+
+[[check]]
+id = "WIN-RDP-001"
+title = "Área de Trabalho Remota desligada ou com NLA"
+category = "rede"
+severity = "alta"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$ts = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server' -ErrorAction Stop
+$policy = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\Terminal Services' -ErrorAction SilentlyContinue).fDenyTSConnections
+$deny = if ($null -ne $policy) { $policy } else { $ts.fDenyTSConnections }
+$rdp = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations\RDP-Tcp' -ErrorAction SilentlyContinue
+[pscustomobject]@{ RdpEnabled = [bool]($deny -eq 0); NlaRequired = [bool]($rdp.UserAuthentication -eq 1) }
+'''
+pass = [{ field = "RdpEnabled", op = "eq", value = false }]
+warn = [
+    { field = "RdpEnabled", op = "eq", value = true },
+    { field = "NlaRequired", op = "eq", value = true },
+]
+expected = "RDP desligado (ou ligado só com NLA)"
+observed = "RDP ligado: {RdpEnabled} · NLA: {NlaRequired}"
+why = "RDP ligado é uma porta de entrada muito atacada. Sem autenticação em nível de rede (NLA), a tela de login fica exposta a qualquer um que alcance a porta."
+fix_steps = ["Abra Configurações › Sistema › Área de Trabalho Remota e desligue, se não usar."]
+fix_command = "Set-ItemProperty -Path 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Terminal Server' -Name fDenyTSConnections -Value 1"
+
+[[check]]
+id = "WIN-SVC-001"
+title = "Spooler de impressão exposto na rede"
+category = "rede"
+severity = "baixa"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='Spooler'"
+$listeners = Get-SolomonCached 'listen' { @(Get-NetTCPConnection -State Listen) }
+$ports = @()
+if ($svc -and $svc.State -eq 'Running' -and $svc.ProcessId) {
+    $ports = @($listeners | Where-Object { $_.OwningProcess -eq $svc.ProcessId -and $_.LocalAddress -notin @('127.0.0.1', '::1') } |
+        ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
+}
+[pscustomobject]@{ SpoolerRunning = [bool]($svc.State -eq 'Running'); ExposedPorts = $ports; ExposedCount = $ports.Count }
+'''
+pass = [{ field = "ExposedCount", op = "eq", value = 0 }]
+otherwise = "warn"
+expected = "Spooler sem portas abertas fora do próprio PC"
+observed = "Spooler rodando: {SpoolerRunning} · portas expostas: {ExposedPorts}"
+why = "O spooler já teve falhas graves exploradas pela rede (PrintNightmare). Se ninguém imprime por este PC, ele não precisa escutar a rede."
+fix_steps = ["Se não compartilha impressora, desative o compartilhamento em Configurações › Impressoras e scanners."]
+fix_requires_admin = false
+limitations = "Uma porta aberta não prova vulnerabilidade; indica superfície exposta."
+
+[[check]]
+id = "WIN-SHR-001"
+title = "Pastas compartilhadas na rede"
+category = "rede"
+severity = "baixa"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$shares = @(Get-CimInstance -ClassName Win32_Share -Filter 'Type = 0' | ForEach-Object { [string]$_.Name })
+[pscustomobject]@{ UserShares = @($shares | Select-Object -First 20); UserShareCount = $shares.Count }
+'''
+pass = [{ field = "UserShareCount", op = "eq", value = 0 }]
+otherwise = "warn"
+expected = "Nenhuma pasta compartilhada além das administrativas"
+observed = "{UserShareCount} compartilhamento(s): {UserShares}"
+why = "Cada pasta compartilhada pode ser lida (ou alterada) por outros na rede, conforme as permissões."
+fix_steps = ["Revise em Gerenciamento do Computador › Pastas Compartilhadas e remova o que não usa."]
+limitations = "Sem administrador não é possível ler as permissões de cada pasta; só a existência."
+
+[[check]]
+id = "WIN-NET-001"
+title = "LLMNR desativado"
+category = "rede"
+severity = "baixa"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$value = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' -ErrorAction SilentlyContinue).EnableMulticast
+[pscustomobject]@{ LlmnrDisabled = [bool]($value -eq 0) }
+'''
+pass = [{ field = "LlmnrDisabled", op = "eq", value = true }]
+otherwise = "warn"
+expected = "LLMNR desativado por política"
+observed = "Desativado: {LlmnrDisabled}"
+why = "O LLMNR responde a perguntas de nomes na rede local. Um atacante na mesma rede pode se passar por outro computador e capturar credenciais."
+fix_steps = ["Abra o PowerShell como administrador e aplique a política com o comando abaixo."]
+fix_command = "New-Item -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient' -Force | Out-Null; Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient' -Name EnableMulticast -Value 0 -Type DWord"
+
+[[check]]
+id = "WIN-NET-002"
+title = "Portas escutando fora do loopback"
+category = "rede"
+severity = "info"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$listeners = Get-SolomonCached 'listen' { @(Get-NetTCPConnection -State Listen) }
+$ports = @($listeners | Where-Object { $_.LocalAddress -notin @('127.0.0.1', '::1') } |
+    ForEach-Object { [int]$_.LocalPort } | Sort-Object -Unique)
+[pscustomobject]@{ ExternalPorts = @($ports | Select-Object -First 30); ExternalPortCount = $ports.Count }
+'''
+pass = [{ field = "ExternalPortCount", op = "eq", value = 0 }]
+otherwise = "warn"
+expected = "Inventário: portas TCP abertas para a rede"
+observed = "{ExternalPortCount} porta(s): {ExternalPorts}"
+why = "Serve de inventário: cada porta aberta é um serviço que outro aparelho da rede pode tentar acessar. Não entra na nota."
+fix_steps = ["Revise os programas donos das portas que você não reconhece (Monitor de Recursos › Rede)."]
+fix_requires_admin = false
+limitations = "Escutar numa porta não prova alcance pela internet; o firewall pode bloquear."

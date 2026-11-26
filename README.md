@@ -25,20 +25,24 @@
 | Phase | Status |
 |---|---|
 | 0. Cleanup, archive v0.2, CI | done |
-| 1. Declarative check engine (`solomon check`) | next |
-| 2. History (SQLite) and local dashboard | planned |
+| 1. Declarative check engine (`solomon check`) | done |
+| 2. History (SQLite) and local dashboard | next |
 | 3. Network monitoring (ICMP) | planned |
 | 4. Zabbix integration | planned |
 | 5. SNMP | planned |
 | 6. HTML report and release | planned |
 
-Until phase 1 lands, the inherited read-only audit still works:
+## Try it
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
-.\solomon.cmd status
-.\solomon.cmd audit --output reports\audit
+.\solomon.cmd check                      # score, coverage and the 22 checks, ~3 s
+.\solomon.cmd check --explain WIN-BLK-001  # why it matters and how to fix it
+.\solomon.cmd check --json > result.json   # machine-readable, with SHA-256 evidence hashes
+.\solomon.cmd check --strict               # exit code 1 if any check fails (CI-friendly)
 ```
+
+All 22 checks run as a standard user, in a single PowerShell process, and only read the system. The catalog is plain TOML in [`src/solomon/checks/catalog/`](src/solomon/checks/catalog/).
 
 `-ExecutionPolicy Bypass` applies only to that process. The installer does not change system policy, firewall, services or permissions.
 

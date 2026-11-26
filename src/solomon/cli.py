@@ -1,17 +1,21 @@
 """Command-line entry point. Read-only: no command changes Windows configuration."""
 
 import argparse
+import json
+import os
+import shutil
 import sys
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
-from .analysis.engine import AnalysisEngine
-from .analysis.health import HealthEngine
+from .checks.catalog import CATEGORIES, load_catalog
+from .checks.engine import CheckEngine
+from .checks.model import Status
+from .checks.presenter import render_explain, render_table, to_dict
 from .config import ConfigManager
 from .core.exceptions import ConfigurationError
-from .diagnostics.engine import DiagnosticsEngine
 from .logging import setup_logging
 from .platform.factory import get_platform_detector
 from .reporting import load_report, report_evidence, save_reports
@@ -46,6 +50,9 @@ def _summary(result) -> None:
 
 
 def cmd_local(args) -> int:
+    from .analysis.engine import AnalysisEngine
+    from .diagnostics.engine import DiagnosticsEngine
+
     detector = get_platform_detector()
     capabilities = detector.detect()
     started = datetime.now(UTC).isoformat()
@@ -89,6 +96,48 @@ def cmd_local(args) -> int:
     return 0
 
 
+PRIVILEGE_LABELS = {"Administrator": "administrador", "Standard User": "usuário padrão"}
+
+
+def cmd_check(args) -> int:
+    capabilities = get_platform_detector().detect()  # raises outside Windows
+    from .platform.windows.console import enable_ansi
+    from .platform.windows.powershell_runner import PowerShellRunner
+
+    checks = load_catalog("windows")
+    if args.category:
+        checks = [c for c in checks if c.category == args.category]
+    if args.explain:
+        wanted = args.explain.strip().upper()
+        checks = [c for c in checks if c.id == wanted]
+        if not checks:
+            raise ValueError(f"Verificação desconhecida: {args.explain}")
+
+    run = CheckEngine("windows", capabilities.platform, [PowerShellRunner()]).run(checks)
+
+    if args.json:
+        print(json.dumps(to_dict(run), ensure_ascii=False, indent=2))
+    else:
+        color = (
+            not args.no_color
+            and "NO_COLOR" not in os.environ
+            and sys.stdout.isatty()
+            and enable_ansi()
+        )
+        if args.explain:
+            print(render_explain(run, color))
+        else:
+            privilege = capabilities.privilege_level.value
+            width = shutil.get_terminal_size((120, 40)).columns
+            print(render_table(run, PRIVILEGE_LABELS.get(privilege, privilege), color, width))
+
+    if run.results and all(r.status is Status.ERROR for r in run.results):
+        return 2
+    if args.strict and any(r.status is Status.FAIL for r in run.results):
+        return 1
+    return 0
+
+
 def cmd_status(args) -> int:
     caps = get_platform_detector().detect()
     print(f"Solomon v{__version__}")
@@ -99,6 +148,9 @@ def cmd_status(args) -> int:
 
 
 def cmd_analyze(args) -> int:
+    from .analysis.engine import AnalysisEngine
+    from .analysis.health import HealthEngine
+
     report = load_report(Path(args.input))
     evidence = report_evidence(report)
     platform_name = report.get("platform", report.get("target", ""))
@@ -124,8 +176,17 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"Solomon {__version__}")
     subparsers = parser.add_subparsers(dest="command")
+    check = subparsers.add_parser(
+        "check", help="Verificações de postura de segurança do Windows (somente leitura)"
+    )
+    check.add_argument("--json", action="store_true", help="Saída JSON com hashes SHA-256")
+    check.add_argument("--explain", metavar="ID", help="Detalhes e correção de uma verificação")
+    check.add_argument("--category", choices=sorted(CATEGORIES), help="Só uma categoria")
+    check.add_argument("--strict", action="store_true", help="Sai com código 1 se houver FALHA")
+    check.add_argument("--no-color", action="store_true", help="Sem cores no terminal")
+    check.set_defaults(func=cmd_check)
     for command in ("diagnostics", "audit"):
-        sub = subparsers.add_parser(command, help="Diagnóstico/auditoria local somente leitura")
+        sub = subparsers.add_parser(command, help="Auditoria herdada da v0.2 (sai na Fase 2)")
         sub.add_argument("--output", default="reports", help="Diretório dos relatórios")
         sub.set_defaults(func=cmd_local)
     status = subparsers.add_parser("status", help="Plataforma e capacidades")

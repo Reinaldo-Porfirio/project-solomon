@@ -1,0 +1,114 @@
+{
+  "_comment": "Collector outputs shaped like real PowerShell results. Every catalog check needs at least one OK case and one non-OK case.",
+  "WIN-DEF-001": [
+    {"name": "defender ativo", "data": {"AnyEnabled": true, "Active": ["Windows Defender"]}, "status": "OK"},
+    {"name": "antivirus de terceiro ativo", "data": {"AnyEnabled": true, "Active": ["Outro Antivirus"]}, "status": "OK"},
+    {"name": "nenhum ativo", "data": {"AnyEnabled": false, "Active": []}, "status": "FAIL"}
+  ],
+  "WIN-DEF-002": [
+    {"name": "atualizado hoje", "data": {"AMRunningMode": "Normal", "SignatureAgeDays": 0}, "status": "OK"},
+    {"name": "tres dias", "data": {"AMRunningMode": "Normal", "SignatureAgeDays": 3}, "status": "WARN"},
+    {"name": "uma semana", "data": {"AMRunningMode": "Normal", "SignatureAgeDays": 7}, "status": "FAIL"},
+    {"name": "defender passivo", "data": {"AMRunningMode": "Passive Mode", "SignatureAgeDays": 90}, "status": "NOT_APPLICABLE"},
+    {"name": "defender indisponivel", "data": {"AMRunningMode": "Unavailable"}, "status": "NOT_APPLICABLE"}
+  ],
+  "WIN-DEF-003": [
+    {"name": "ligada", "data": {"AMRunningMode": "Normal", "TamperProtected": true}, "status": "OK"},
+    {"name": "desligada", "data": {"AMRunningMode": "Normal", "TamperProtected": false}, "status": "FAIL"},
+    {"name": "defender passivo", "data": {"AMRunningMode": "Passive Mode", "TamperProtected": false}, "status": "NOT_APPLICABLE"}
+  ],
+  "WIN-LSA-001": [
+    {"name": "sem trava uefi", "data": {"RunAsPPL": 2}, "status": "OK"},
+    {"name": "com trava uefi", "data": {"RunAsPPL": 1}, "status": "OK"},
+    {"name": "ausente", "data": {"RunAsPPL": 0}, "status": "FAIL"}
+  ],
+  "WIN-BLK-001": [
+    {"name": "ligado", "data": {"Drive": "C:", "ProtectionCode": 1, "Label": "ligado"}, "status": "OK"},
+    {"name": "desligado", "data": {"Drive": "C:", "ProtectionCode": 2, "Label": "desligado"}, "status": "FAIL"},
+    {"name": "suspenso", "data": {"Drive": "C:", "ProtectionCode": 5, "Label": "suspenso"}, "status": "WARN"},
+    {"name": "sem informacao", "data": {"Drive": "C:", "ProtectionCode": null, "Label": "sem informação"}, "status": "NOT_VERIFIED"},
+    {"name": "codigo desconhecido", "data": {"Drive": "C:", "ProtectionCode": 0, "Label": "sem informação"}, "status": "NOT_VERIFIED"}
+  ],
+  "WIN-PSH-002": [
+    {"name": "removido", "data": {"EngineV2Installed": false}, "status": "OK"},
+    {"name": "instalado", "data": {"EngineV2Installed": true}, "status": "FAIL"}
+  ],
+  "WIN-SEC-004": [
+    {"name": "ligado", "data": {"SecureBoot": 1, "Label": "ligado"}, "status": "OK"},
+    {"name": "desligado", "data": {"SecureBoot": 0, "Label": "desligado"}, "status": "FAIL"},
+    {"name": "bios legado", "data": {"SecureBoot": null, "Label": "sem informação"}, "status": "NOT_VERIFIED"}
+  ],
+  "WIN-UAC-001": [
+    {"name": "padrao", "data": {"EnableLUA": 1, "ConsentPromptBehaviorAdmin": 5, "PromptOnSecureDesktop": 1}, "status": "OK"},
+    {"name": "valores ausentes usam o padrao do windows", "data": {"EnableLUA": null, "ConsentPromptBehaviorAdmin": null, "PromptOnSecureDesktop": null}, "status": "OK"},
+    {"name": "sem area segura", "data": {"EnableLUA": 1, "ConsentPromptBehaviorAdmin": 5, "PromptOnSecureDesktop": 0}, "status": "WARN"},
+    {"name": "eleva sem perguntar", "data": {"EnableLUA": 1, "ConsentPromptBehaviorAdmin": 0, "PromptOnSecureDesktop": 1}, "status": "FAIL"},
+    {"name": "uac desligado", "data": {"EnableLUA": 0, "ConsentPromptBehaviorAdmin": 5, "PromptOnSecureDesktop": 1}, "status": "FAIL"}
+  ],
+  "WIN-AUT-001": [
+    {"name": "desligada", "data": {"AutoplayOff": true}, "status": "OK"},
+    {"name": "ligada", "data": {"AutoplayOff": false}, "status": "WARN"}
+  ],
+  "WIN-UPD-001": [
+    {"name": "mes atual", "data": {"DaysSinceLastUpdate": 12, "LastUpdate": "KB5000001", "Version": "24H2", "Build": "26100"}, "status": "OK"},
+    {"name": "um mes e meio", "data": {"DaysSinceLastUpdate": 45, "LastUpdate": "KB5000001", "Version": "24H2", "Build": "26100"}, "status": "WARN"},
+    {"name": "versao fora de suporte", "data": {"DaysSinceLastUpdate": 378, "LastUpdate": "KB5068865", "Version": "23H2", "Build": "22631"}, "status": "FAIL"},
+    {"name": "sem historico", "data": {"DaysSinceLastUpdate": null, "LastUpdate": null, "Version": "24H2", "Build": "26100"}, "status": "NOT_VERIFIED"}
+  ],
+  "WIN-UPD-002": [
+    {"name": "sem pendencia", "data": {"RebootPending": false}, "status": "OK"},
+    {"name": "pendente", "data": {"RebootPending": true}, "status": "WARN"}
+  ],
+  "WIN-FW-001": [
+    {"name": "tres perfis", "data": {"EnabledProfiles": 3, "TotalProfiles": 3, "InboundAllowCount": 0}, "status": "OK"},
+    {"name": "perfil publico desligado", "data": {"EnabledProfiles": 2, "TotalProfiles": 3, "InboundAllowCount": 0}, "status": "FAIL"},
+    {"name": "entrada liberada", "data": {"EnabledProfiles": 3, "TotalProfiles": 3, "InboundAllowCount": 1}, "status": "FAIL"}
+  ],
+  "WIN-SMB-001": [
+    {"name": "ausente", "data": {"Smb1Server": false, "Smb1Client": false}, "status": "OK"},
+    {"name": "servidor ligado", "data": {"Smb1Server": true, "Smb1Client": false}, "status": "FAIL"},
+    {"name": "cliente ligado", "data": {"Smb1Server": false, "Smb1Client": true}, "status": "FAIL"}
+  ],
+  "WIN-RDP-001": [
+    {"name": "desligado", "data": {"RdpEnabled": false, "NlaRequired": true}, "status": "OK"},
+    {"name": "ligado com nla", "data": {"RdpEnabled": true, "NlaRequired": true}, "status": "WARN"},
+    {"name": "ligado sem nla", "data": {"RdpEnabled": true, "NlaRequired": false}, "status": "FAIL"}
+  ],
+  "WIN-SVC-001": [
+    {"name": "parado", "data": {"SpoolerRunning": false, "ExposedPorts": [], "ExposedCount": 0}, "status": "OK"},
+    {"name": "so local", "data": {"SpoolerRunning": true, "ExposedPorts": [], "ExposedCount": 0}, "status": "OK"},
+    {"name": "exposto", "data": {"SpoolerRunning": true, "ExposedPorts": [49668], "ExposedCount": 1}, "status": "WARN"}
+  ],
+  "WIN-SHR-001": [
+    {"name": "nenhum", "data": {"UserShares": [], "UserShareCount": 0}, "status": "OK"},
+    {"name": "dois", "data": {"UserShares": ["Arquivos", "Fotos"], "UserShareCount": 2}, "status": "WARN"}
+  ],
+  "WIN-NET-001": [
+    {"name": "desativado", "data": {"LlmnrDisabled": true}, "status": "OK"},
+    {"name": "padrao do windows", "data": {"LlmnrDisabled": false}, "status": "WARN"}
+  ],
+  "WIN-NET-002": [
+    {"name": "nenhuma", "data": {"ExternalPorts": [], "ExternalPortCount": 0}, "status": "OK"},
+    {"name": "varias", "data": {"ExternalPorts": [135, 445, 5357], "ExternalPortCount": 3}, "status": "WARN"}
+  ],
+  "WIN-ACC-002": [
+    {"name": "desativada", "data": {"GuestEnabled": false}, "status": "OK"},
+    {"name": "ativa", "data": {"GuestEnabled": true}, "status": "FAIL"}
+  ],
+  "WIN-ACC-003": [
+    {"name": "conta padrao", "data": {"CurrentUserIsAdmin": false}, "status": "OK"},
+    {"name": "conta administradora", "data": {"CurrentUserIsAdmin": true}, "status": "WARN"}
+  ],
+  "WIN-ACC-004": [
+    {"name": "dois", "data": {"AdminCount": 2}, "status": "OK"},
+    {"name": "tres", "data": {"AdminCount": 3}, "status": "WARN"},
+    {"name": "seis", "data": {"AdminCount": 6}, "status": "FAIL"}
+  ],
+  "WIN-PWD-001": [
+    {"name": "padrao do windows 11", "data": {"LockoutThreshold": 10}, "status": "OK"},
+    {"name": "cinco", "data": {"LockoutThreshold": 5}, "status": "OK"},
+    {"name": "cinquenta", "data": {"LockoutThreshold": 50}, "status": "WARN"},
+    {"name": "nunca bloqueia", "data": {"LockoutThreshold": 0}, "status": "FAIL"},
+    {"name": "saida ilegivel", "data": {"LockoutThreshold": null}, "status": "NOT_VERIFIED"}
+  ]
+}

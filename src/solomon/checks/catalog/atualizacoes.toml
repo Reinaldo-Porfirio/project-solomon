@@ -1,0 +1,52 @@
+# Atualizações do Windows. Coletas sem administrador.
+
+[[check]]
+id = "WIN-UPD-001"
+title = "Atualizações de segurança recentes"
+category = "atualizacoes"
+severity = "alta"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$last = Get-CimInstance -ClassName Win32_QuickFixEngineering |
+    Where-Object { $_.InstalledOn } | Sort-Object InstalledOn -Descending | Select-Object -First 1
+$os = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' -ErrorAction SilentlyContinue
+[pscustomobject]@{
+    DaysSinceLastUpdate = if ($last) { [int][Math]::Floor(((Get-Date) - $last.InstalledOn).TotalDays) } else { $null }
+    LastUpdate = if ($last) { [string]$last.HotFixID } else { $null }
+    Version = [string]$os.DisplayVersion
+    Build = [string]$os.CurrentBuild
+}
+'''
+pass = [{ field = "DaysSinceLastUpdate", op = "lte", value = 35 }]
+warn = [{ field = "DaysSinceLastUpdate", op = "lte", value = 60 }]
+expected = "Última atualização há no máximo 35 dias"
+observed = "{DaysSinceLastUpdate} dias desde {LastUpdate} (Windows {Version}, build {Build})"
+why = "A Microsoft publica correções de segurança todo mês. Cada mês sem atualizar deixa abertas falhas que já são públicas."
+fix_steps = [
+    "Abra Configurações › Windows Update e clique em Verificar se há atualizações.",
+    "Se nada novo aparecer há meses, a versão do Windows pode ter saído do suporte: atualize para a versão mais recente.",
+]
+fix_requires_admin = false
+references = ["Microsoft: ciclo de vida do Windows 11"]
+limitations = "Conta as atualizações registradas pelo Windows (as cumulativas mensais aparecem aqui; as do Defender não)."
+
+[[check]]
+id = "WIN-UPD-002"
+title = "Reinício pendente após atualização"
+category = "atualizacoes"
+severity = "baixa"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$wu = Test-Path -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\WindowsUpdate\Auto Update\RebootRequired'
+$cbs = Test-Path -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Component Based Servicing\RebootPending'
+[pscustomobject]@{ RebootPending = [bool]($wu -or $cbs) }
+'''
+pass = [{ field = "RebootPending", op = "eq", value = false }]
+otherwise = "warn"
+expected = "Nenhum reinício pendente"
+observed = "Reinício pendente: {RebootPending}"
+why = "Muitas correções só passam a valer depois do reinício. Até lá, o sistema continua vulnerável."
+fix_steps = ["Salve seu trabalho e reinicie o computador."]
+fix_requires_admin = false

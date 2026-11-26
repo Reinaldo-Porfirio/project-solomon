@@ -1,6 +1,6 @@
 # Solomon — Planejamento v0.3
 
-> **Status:** Fase 0 concluída (tag `v0.2-pentest`, faxina, CI). Próxima: Fase 1 (motor de verificações).
+> **Status:** Fases 0 e 1 concluídas (`solomon check` com 22 verificações). Próxima: Fase 2 (histórico e painel).
 > **Criado em:** 2026-11-26 · **Última revisão:** 2026-11-26
 > Este documento é a fonte da verdade da v0.3. Decisões novas entram aqui.
 
@@ -104,62 +104,77 @@ pelo navegador: fontes e htmx ficam em `static/`.
 
 Cada verificação é uma entrada TOML. Adicionar uma nova não exige código Python:
 
+Formato implementado (o catálogo real fica em `src/solomon/checks/catalog/*.toml`):
+
 ```toml
 [[check]]
-id = "WIN-SMB-001"
-title = "SMBv1 desativado"
-platform = "windows"         # windows | linux (v0.4)
-collector = "powershell"     # powershell | sh (v0.4)
-category = "rede"
-severity = "alta"            # alta | media | baixa | info
-requires_admin = false
+id = "WIN-DEF-002"
+title = "Assinaturas do Defender atualizadas"
+category = "protecao"          # protecao | sistema | atualizacoes | rede | contas
+severity = "media"             # alta | media | baixa | info
+platform = "windows"           # windows | linux (v0.4)
+collector = "powershell"       # powershell | sh (v0.4)
 collect = '''
-$p = Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Services\LanmanServer\Parameters' -ErrorAction SilentlyContinue
-[pscustomobject]@{ SMB1 = $p.SMB1 }
+$s = Get-SolomonCached 'mp' { try { Get-MpComputerStatus } catch { $null } }
+if ($null -eq $s) { return [pscustomobject]@{ AMRunningMode = 'Unavailable' } }
+[pscustomobject]@{ AMRunningMode = [string]$s.AMRunningMode; SignatureAgeDays = [int]$s.AntivirusSignatureAge }
 '''
-expect = { field = "SMB1", op = "in", value = [0] }
-why = "O SMBv1 é o protocolo explorado pelo WannaCry. Nenhum Windows atual precisa dele."
-fix_steps = ["Abra o PowerShell como administrador.", "Execute o comando abaixo e reinicie."]
-fix_command = "Disable-WindowsOptionalFeature -Online -FeatureName SMB1Protocol"
-references = ["CIS 18.4.x", "Microsoft Security Baseline"]
+applicable_if = [{ field = "AMRunningMode", op = "eq", value = "Normal" }]
+pass = [{ field = "SignatureAgeDays", op = "lte", value = 1 }]
+warn = [{ field = "SignatureAgeDays", op = "lte", value = 3 }]
+expected = "Assinaturas com no máximo 1 dia"
+observed = "{SignatureAgeDays} dia(s) desde a última atualização"
+why = "Assinaturas velhas não reconhecem ameaças recentes."
+fix_steps = ["Abra Segurança do Windows › Proteção contra vírus e ameaças..."]
+fix_command = "Update-MpSignature"
 ```
 
-**Coleta em lote:** todas as verificações rodam num **único processo PowerShell**, que devolve
-um JSON com o resultado de cada uma. Abrir 22 processos levaria uns 20 s; um só leva poucos
-segundos. Se o bloco de uma verificação falhar, só ela vira "erro"; as outras continuam.
+- **Avaliação:** `pass`, `warn` e `fail` são listas de condições (todas precisam valer), testadas
+  nessa ordem; se nenhuma vale, usa `otherwise` (`fail` por padrão). Operadores: `eq`, `ne`, `in`,
+  `not_in`, `lt`, `lte`, `gt`, `gte`. `defaults` cobre valores ausentes que têm padrão conhecido no
+  Windows. Campo ausente sem padrão vira `NÃO VERIFICADO`.
+- **Coleta em lote:** todas as verificações rodam num **único processo PowerShell**, passado por
+  `-EncodedCommand` (sem arquivo temporário e sem política de execução). O executor divide em mais
+  processos só se o script passar do limite da linha de comando do Windows. Cada bloco tem seu
+  próprio `try/catch`, e resultados repetidos (status do Defender, portas, administradores) ficam
+  em cache dentro do processo.
+- **Estados:** `OK`, `ATENÇÃO`, `FALHA`, `NÃO VERIFICADO` (sem acesso ou sem dado), `N/A`
+  (não se aplica, por exemplo Defender passivo com outro antivírus) e `ERRO`. Nunca existe
+  "OK por falta de dado".
+- **Garantia de somente leitura:** um teste reprova qualquer coleta que use verbos que alteram o
+  sistema (`Set-`, `Remove-`, `Enable-`, `Invoke-WebRequest`...).
 
-**Estados possíveis:** `OK`, `ATENÇÃO`, `FALHA`, `NÃO VERIFICADO` (falta privilégio ou
-recurso) e `ERRO` (falha de coleta). Nunca existe "OK por falta de dado".
+As 22 verificações, todas **sem admin**:
 
-Lista inicial (22). A coluna "Método" é o caminho sem admin quando ele existe:
-
-| ID | Verificação | Grav. | Método sem admin |
+| ID | Verificação | Grav. | Método |
 |---|---|---|---|
-| WIN-DEF-001 | Defender: proteção em tempo real | alta | `Get-MpComputerStatus` |
-| WIN-DEF-002 | Defender: idade das assinaturas | média | `Get-MpComputerStatus` (≤1 dia OK, ≤3 atenção) |
-| WIN-DEF-003 | Defender: proteção contra adulteração | média | `Get-MpComputerStatus.IsTamperProtected` |
-| WIN-LSA-001 | Proteção LSA (RunAsPPL) | média | registro `HKLM\...\Control\Lsa` |
-| WIN-BLK-001 | BitLocker na unidade do sistema | alta | propriedade `System.Volume.BitLockerProtection` via `Shell.Application` (`Get-BitLockerVolume` exige admin) |
-| WIN-PSH-002 | PowerShell 2.0 removido | média | registro `HKLM\SOFTWARE\Microsoft\PowerShell\1\PowerShellEngine` |
-| WIN-SEC-004 | Secure Boot | média | registro `...\Control\SecureBoot\State` |
-| WIN-UAC-001 | UAC habilitado e no nível padrão | alta | registro `EnableLUA`, `ConsentPromptBehaviorAdmin` |
-| WIN-AUT-001 | Execução automática desligada | baixa | registro `NoDriveTypeAutoRun` |
-| WIN-UPD-001 | Dias desde o último update | média | histórico do `Microsoft.Update.Session` (COM) |
-| WIN-UPD-002 | Reinício pendente | baixa | chave `RebootRequired` no registro |
-| WIN-FW-001 | Firewall: 3 perfis ativos | alta | `Get-NetFirewallProfile` (já funciona na v0.2) |
-| WIN-SMB-001 | SMBv1 desativado | alta | registro `LanmanServer\Parameters` + serviço `mrxsmb10` |
-| WIN-RDP-001 | RDP desligado ou com NLA | alta | registro `fDenyTSConnections`, `UserAuthentication` |
-| WIN-SVC-001 | Print Spooler escutando na rede | baixa | serviço + sockets via `psutil` (já existe na v0.2) |
-| WIN-SHR-001 | Compartilhamentos de arquivos | baixa | `Win32_Share` (permissões detalhadas exigem admin) |
+| WIN-DEF-001 | Antivírus em tempo real ativo | alta | `root/SecurityCenter2` (reconhece antivírus de qualquer fornecedor) |
+| WIN-DEF-002 | Assinaturas do Defender | média | `Get-MpComputerStatus` (≤1 dia OK, ≤3 atenção; N/A se o Defender não é o ativo) |
+| WIN-DEF-003 | Proteção contra adulteração | média | `Get-MpComputerStatus.IsTamperProtected` |
+| WIN-LSA-001 | Proteção da LSA (RunAsPPL) | média | registro `Control\Lsa` |
+| WIN-BLK-001 | BitLocker na unidade do sistema | alta | propriedade `System.Volume.BitLockerProtection` via `Shell.Application` |
+| WIN-PSH-002 | PowerShell 2.0 removido | média | registro `PowerShellEngine` + assembly 1.0 no GAC |
+| WIN-SEC-004 | Secure Boot | média | registro `SecureBoot\State` |
+| WIN-UAC-001 | UAC ligado e na área segura | alta | registro `Policies\System` |
+| WIN-AUT-001 | Reprodução automática desligada | baixa | registro (política ou usuário) |
+| WIN-UPD-001 | Atualizações recentes | alta | `Win32_QuickFixEngineering` (≤35 dias OK, ≤60 atenção) + versão do Windows |
+| WIN-UPD-002 | Reinício pendente | baixa | chaves `RebootRequired` / `RebootPending` |
+| WIN-FW-001 | Firewall nos 3 perfis | alta | `Get-NetFirewallProfile -PolicyStore ActiveStore` |
+| WIN-SMB-001 | SMBv1 desativado | alta | serviços `srv` e `mrxsmb10` + parâmetro `SMB1` |
+| WIN-RDP-001 | RDP desligado ou com NLA | alta | registro, respeitando política |
+| WIN-SVC-001 | Spooler exposto na rede | baixa | `Win32_Service` + `Get-NetTCPConnection` |
+| WIN-SHR-001 | Pastas compartilhadas | baixa | `Win32_Share` |
 | WIN-NET-001 | LLMNR desativado | baixa | registro de política `EnableMulticast` |
-| WIN-NET-002 | Portas escutando fora do loopback | info | `psutil` |
-| WIN-ACC-002 | Conta Convidado desativada | média | `Get-LocalUser` |
-| WIN-ACC-003 | Uso diário com conta administradora | média | `whoami /groups` |
-| WIN-ACC-004 | Quantidade de administradores locais | baixa | `Get-LocalGroupMember` |
-| WIN-PWD-001 | Bloqueio de conta após tentativas | baixa | `net accounts` |
+| WIN-NET-002 | Portas fora do loopback (inventário) | info | `Get-NetTCPConnection` |
+| WIN-ACC-002 | Conta Convidado desativada | média | `Get-LocalUser` (pelo SID -501) |
+| WIN-ACC-003 | Uso diário com conta comum | média | `Get-LocalGroupMember` × SID do usuário atual |
+| WIN-ACC-004 | Quantidade de administradores | baixa | `Get-LocalGroupMember` (só a contagem; nomes não são coletados) |
+| WIN-PWD-001 | Bloqueio após tentativas erradas | baixa | `net accounts` (lido pela posição da linha, igual em todos os idiomas) |
 
-Cada verificação precisa de **dois testes com fixture** (saída real gravada do PowerShell): um
-caso que passa e um que falha. Os casos de falso positivo conhecidos também viram teste.
+Testes: cada verificação tem fixtures com pelo menos um caso OK e um caso de ATENÇÃO ou FALHA
+(`tests/fixtures/checks/windows.json`), incluindo falsos positivos conhecidos (antivírus de
+terceiro, Defender passivo, valores ausentes do UAC, BIOS legado). No Windows, a suíte também
+valida a sintaxe PowerShell do lote inteiro e roda a coleta real.
 
 ## 6. Nota e cobertura
 
@@ -204,8 +219,9 @@ caso que passa e um que falha. Os casos de falso positivo conhecidos também vir
 - **Plano B, se o Docker Desktop não rodar** (virtualização com problema, como a VM): Zabbix
   numa VM gratuita da Oracle Cloud (Always Free), acessada por WireGuard. Isso ainda conta como
   prática de nuvem para o roadmap.
-- **Se a VM Ubuntu voltar a funcionar antes da Fase 4:** o Zabbix server roda nela (nativo ou
-  em Docker) no lugar do Docker Desktop. É mais simples e mais parecido com um ambiente de empresa.
+- **Decisão (2026-11-26): a VM Ubuntu voltou a funcionar**, então o Zabbix server roda nela
+  (o mesmo compose, em Docker na VM) no lugar do Docker Desktop. É mais simples e mais parecido
+  com um ambiente de empresa. O Docker Desktop vira o plano B.
 
 ## 9. Interface
 
@@ -246,7 +262,7 @@ com algo que funciona e pode ser mostrado.
 | **1. Motor de verificações** | Schema TOML, coleta em lote, avaliação, nota e cobertura, comando `solomon check`, 22 verificações com testes. | `solomon check` roda em menos de 10 s sem admin e verifica 18 ou mais itens; 2 testes por verificação. | 8 |
 | **2. Histórico e painel v1** | SQLite, `solomon run` abrindo o navegador, telas Visão geral (parte de segurança) e Segurança. | As duas telas mostram dados reais da sua máquina e o histórico sobrevive a reinícios. | 8 |
 | **3. Monitoramento** | `hosts.toml`, ICMP, agendador, alertas com histerese, tela Host, gráficos SVG, faixa AO VIVO. | Desligar o notebook gera alerta em até 3 min e ele fecha sozinho quando o notebook volta. | 8 |
-| **4. Zabbix** | Compose do Zabbix 7.0, sender, template exportado, agent 2 no Windows, roteador no template ICMP. | Demo: desligar um perfil do firewall dispara o gatilho no Zabbix; religar resolve. | 6 |
+| **4. Zabbix** | Compose do Zabbix 7.0 na VM Ubuntu, sender, template exportado, agent 2 no Windows, roteador no template ICMP. | Demo: desligar um perfil do firewall dispara o gatilho no Zabbix; religar resolve. | 6 |
 | **5. SNMP** | Leitura SNMP v2c, tabela de interfaces na tela Host. *Condicional:* só se o roteador ou a impressora suportarem SNMP. | Interfaces e tráfego batem com o painel do roteador. | 5 |
 | **6. Relatório e vitrine** | Relatório HTML no estilo sala de controle (com versão para impressão), README em inglês com GIF, diagrama, release `v0.3.0`, repositório fixado no GitHub. | Uma pessoa de fora entende o projeto em 2 minutos pelo README. | 5 |
 

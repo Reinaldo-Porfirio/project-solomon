@@ -1,6 +1,5 @@
 """Portable, offline reports with escaped HTML and evidence integrity hashes."""
 
-import hashlib
 import html
 import json
 import re
@@ -10,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from solomon import __version__
-from solomon.core.evidence import Evidence
+from solomon.core.evidence import Evidence, evidence_digest
 from solomon.core.redaction import Redactor
 
 
@@ -30,10 +29,7 @@ def serializable(value: Any) -> Any:
     return value
 
 
-def _digest(evidence: dict[str, Any]) -> str:
-    payload = {key: value for key, value in evidence.items() if key != "sha256"}
-    canonical = json.dumps(payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+_digest = evidence_digest
 
 
 def prepare_report(result: dict[str, Any]) -> dict[str, Any]:

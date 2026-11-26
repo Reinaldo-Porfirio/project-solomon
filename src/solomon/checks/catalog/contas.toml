@@ -1,0 +1,88 @@
+# Contas locais. Coletas sem administrador. Nomes de usuário não são coletados.
+
+[[check]]
+id = "WIN-ACC-002"
+title = "Conta Convidado desativada"
+category = "contas"
+severity = "media"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$guest = Get-LocalUser | Where-Object { $_.SID.Value -like 'S-1-5-21-*-501' } | Select-Object -First 1
+[pscustomobject]@{ GuestEnabled = if ($guest) { [bool]$guest.Enabled } else { $false } }
+'''
+pass = [{ field = "GuestEnabled", op = "eq", value = false }]
+expected = "Conta Convidado desativada"
+observed = "Convidado ativa: {GuestEnabled}"
+why = "A conta Convidado permite entrar no PC sem senha própria."
+fix_steps = ["Abra o PowerShell como administrador e desative a conta com o comando abaixo."]
+fix_command = "Get-LocalUser | Where-Object { $_.SID.Value -like 'S-1-5-21-*-501' } | Disable-LocalUser"
+
+[[check]]
+id = "WIN-ACC-003"
+title = "Uso diário com conta comum"
+category = "contas"
+severity = "media"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$me = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+$admins = Get-SolomonCached 'admins' { @(Get-LocalGroupMember -SID 'S-1-5-32-544') }
+[pscustomobject]@{ CurrentUserIsAdmin = [bool](@($admins | Where-Object { $_.SID.Value -eq $me }).Count -gt 0) }
+'''
+pass = [{ field = "CurrentUserIsAdmin", op = "eq", value = false }]
+otherwise = "warn"
+expected = "Conta do dia a dia sem privilégio de administrador"
+observed = "Conta atual é administradora: {CurrentUserIsAdmin}"
+why = "Com uma conta administradora, um programa malicioso só precisa de um clique no aviso do UAC para controlar o PC inteiro."
+fix_steps = [
+    "Crie uma conta de administrador separada (Configurações › Contas › Outros usuários).",
+    "Transforme a sua conta do dia a dia em conta padrão e use a outra só quando precisar.",
+]
+limitations = "Considera só a participação direta no grupo Administradores."
+
+[[check]]
+id = "WIN-ACC-004"
+title = "Quantidade de administradores locais"
+category = "contas"
+severity = "baixa"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$admins = Get-SolomonCached 'admins' { @(Get-LocalGroupMember -SID 'S-1-5-32-544') }
+[pscustomobject]@{ AdminCount = @($admins).Count }
+'''
+pass = [{ field = "AdminCount", op = "lte", value = 2 }]
+warn = [{ field = "AdminCount", op = "lte", value = 4 }]
+expected = "No máximo 2 membros no grupo Administradores"
+observed = "{AdminCount} membro(s) no grupo Administradores"
+why = "Cada conta administradora é mais uma senha que, vazada, entrega o PC inteiro."
+fix_steps = ["Revise em Gerenciamento do Computador › Usuários e Grupos Locais › Grupos › Administradores."]
+limitations = "A conta Administrador embutida conta como membro mesmo desativada."
+
+[[check]]
+id = "WIN-PWD-001"
+title = "Bloqueio de conta após tentativas erradas"
+category = "contas"
+severity = "baixa"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$lines = @(& "$env:windir\System32\net.exe" accounts)
+$raw = if ($lines.Count -ge 6) { ($lines[5].Trim() -split '\s+')[-1] } else { '' }
+$number = 0
+[pscustomobject]@{
+    LockoutThreshold = if ([int]::TryParse($raw, [ref]$number)) { $number } elseif ($raw) { 0 } else { $null }
+}
+'''
+pass = [
+    { field = "LockoutThreshold", op = "gte", value = 1 },
+    { field = "LockoutThreshold", op = "lte", value = 10 },
+]
+warn = [{ field = "LockoutThreshold", op = "gt", value = 10 }]
+expected = "Bloqueio após no máximo 10 tentativas"
+observed = "Limite de tentativas: {LockoutThreshold} (0 = nunca bloqueia)"
+why = "Sem limite, alguém com acesso ao PC pode testar senhas sem parar até acertar."
+fix_steps = ["Abra o PowerShell como administrador e defina o limite com o comando abaixo."]
+fix_command = "net accounts /lockoutthreshold:10"
+limitations = "Vale para logins locais. Contas Microsoft também têm proteção própria na nuvem. A leitura usa a posição da linha do 'net accounts', que é igual em todos os idiomas."

@@ -1,0 +1,140 @@
+# Configurações do sistema operacional. Todas as coletas funcionam sem administrador.
+
+[[check]]
+id = "WIN-BLK-001"
+title = "BitLocker na unidade do sistema"
+category = "sistema"
+severity = "alta"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$drive = $env:SystemDrive
+$code = (New-Object -ComObject Shell.Application).NameSpace($drive).Self.ExtendedProperty('System.Volume.BitLockerProtection')
+$label = switch ([int]$code) { 1 { 'ligado' } 2 { 'desligado' } 3 { 'criptografando' } 4 { 'descriptografando' } 5 { 'suspenso' } 6 { 'ligado (bloqueado)' } default { 'sem informação' } }
+[pscustomobject]@{
+    Drive = $drive
+    ProtectionCode = if ($null -ne $code) { [int]$code } else { $null }
+    Label = $label
+}
+'''
+pass = [{ field = "ProtectionCode", op = "in", value = [1, 6] }]
+warn = [{ field = "ProtectionCode", op = "in", value = [3, 5] }]
+fail = [{ field = "ProtectionCode", op = "in", value = [2, 4] }]
+otherwise = "not_verified"
+expected = "Criptografia ligada"
+observed = "{Label} em {Drive}"
+why = "Sem criptografia, quem tiver o disco em mãos lê todos os arquivos em outro computador. A senha do Windows não protege nada nesse caso."
+fix_steps = [
+    "Windows Home: Configurações › Privacidade e segurança › Criptografia do dispositivo.",
+    "Windows Pro: Painel de Controle › Criptografia de Unidade de Disco BitLocker › Ativar.",
+    "Guarde a chave de recuperação fora deste PC.",
+]
+fix_command = "Add-BitLockerKeyProtector -MountPoint $env:SystemDrive -RecoveryPasswordProtector; Enable-BitLocker -MountPoint $env:SystemDrive -TpmProtector -EncryptionMethod XtsAes256"
+references = ["Microsoft: Visão geral do BitLocker"]
+limitations = "Lê a propriedade de volume do Explorer, que não exige administrador. Os códigos 3 a 6 seguem documentação não oficial dessa propriedade."
+
+[[check]]
+id = "WIN-PSH-002"
+title = "PowerShell 2.0 removido"
+category = "sistema"
+severity = "media"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$key = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\PowerShell\1\PowerShellEngine' -ErrorAction SilentlyContinue
+$gac = Test-Path "$env:windir\assembly\GAC_MSIL\System.Management.Automation\1.0.0.0__31bf3856ad364e35"
+[pscustomobject]@{ EngineV2Installed = [bool](($key.PowerShellVersion -like '2*') -and $gac) }
+'''
+pass = [{ field = "EngineV2Installed", op = "eq", value = false }]
+expected = "Motor do PowerShell 2.0 ausente"
+observed = "Instalado: {EngineV2Installed}"
+why = "O PowerShell 2.0 não tem os registros e as proteções das versões novas. Atacantes o usam para rodar comandos sem deixar rastro."
+fix_steps = [
+    "Abra o PowerShell como administrador.",
+    "Remova o recurso opcional com o comando abaixo e reinicie.",
+]
+fix_command = "Disable-WindowsOptionalFeature -Online -FeatureName MicrosoftWindowsPowerShellV2Root -NoRestart"
+limitations = "O Windows 11 24H2 já vem sem o PowerShell 2.0."
+
+[[check]]
+id = "WIN-SEC-004"
+title = "Secure Boot ligado"
+category = "sistema"
+severity = "media"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$p = Get-ItemProperty -Path 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\State' -ErrorAction SilentlyContinue
+$value = if ($null -ne $p.UEFISecureBootEnabled) { [int]$p.UEFISecureBootEnabled } else { $null }
+[pscustomobject]@{
+    SecureBoot = $value
+    Label = switch ($value) { 1 { 'ligado' } 0 { 'desligado' } default { 'sem informação' } }
+}
+'''
+pass = [{ field = "SecureBoot", op = "eq", value = 1 }]
+fail = [{ field = "SecureBoot", op = "eq", value = 0 }]
+otherwise = "not_verified"
+expected = "Secure Boot ligado no firmware"
+observed = "Secure Boot {Label}"
+why = "O Secure Boot impede que um código malicioso (bootkit) seja carregado antes do Windows, onde o antivírus não alcança."
+fix_steps = [
+    "Reinicie e entre na configuração do firmware (UEFI), geralmente com F2, F10 ou Del.",
+    "Ative o Secure Boot na seção Boot ou Security e salve.",
+]
+fix_requires_admin = false
+limitations = "Sem a chave no registro (BIOS legado), o resultado fica como não verificado."
+
+[[check]]
+id = "WIN-UAC-001"
+title = "Controle de Conta de Usuário (UAC)"
+category = "sistema"
+severity = "alta"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$p = Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' -ErrorAction Stop
+[pscustomobject]@{
+    EnableLUA = $p.EnableLUA
+    ConsentPromptBehaviorAdmin = $p.ConsentPromptBehaviorAdmin
+    PromptOnSecureDesktop = $p.PromptOnSecureDesktop
+}
+'''
+defaults = { EnableLUA = 1, ConsentPromptBehaviorAdmin = 5, PromptOnSecureDesktop = 1 }
+pass = [
+    { field = "EnableLUA", op = "eq", value = 1 },
+    { field = "ConsentPromptBehaviorAdmin", op = "ne", value = 0 },
+    { field = "PromptOnSecureDesktop", op = "eq", value = 1 },
+]
+warn = [
+    { field = "EnableLUA", op = "eq", value = 1 },
+    { field = "ConsentPromptBehaviorAdmin", op = "ne", value = 0 },
+]
+expected = "UAC ligado, pedindo confirmação na área de trabalho segura"
+observed = "EnableLUA={EnableLUA}, aviso={ConsentPromptBehaviorAdmin}, área segura={PromptOnSecureDesktop}"
+why = "O UAC obriga uma confirmação antes de um programa ganhar poderes de administrador. Desligado, qualquer programa aberto por um administrador já roda com controle total."
+fix_steps = [
+    "Abra Painel de Controle › Contas de Usuário › Alterar configurações de Controle de Conta de Usuário.",
+    "Deixe no nível padrão (segundo de cima para baixo) ou acima.",
+]
+fix_command = "Set-ItemProperty -Path 'HKLM:\\SOFTWARE\\Microsoft\\Windows\\CurrentVersion\\Policies\\System' -Name EnableLUA -Value 1"
+
+[[check]]
+id = "WIN-AUT-001"
+title = "Reprodução automática desligada"
+category = "sistema"
+severity = "baixa"
+platform = "windows"
+collector = "powershell"
+collect = '''
+$policy = (Get-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\Explorer' -ErrorAction SilentlyContinue).NoDriveTypeAutoRun
+$user = (Get-ItemProperty -Path 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\AutoplayHandlers' -ErrorAction SilentlyContinue).DisableAutoplay
+[pscustomobject]@{ AutoplayOff = [bool](($policy -eq 255) -or ($user -eq 1)) }
+'''
+pass = [{ field = "AutoplayOff", op = "eq", value = true }]
+otherwise = "warn"
+expected = "Reprodução automática desligada"
+observed = "Desligada: {AutoplayOff}"
+why = "Pendrives e discos podem abrir conteúdo sozinhos ao serem conectados. Desligar evita que um dispositivo desconhecido execute algo sem você pedir."
+fix_steps = ["Abra Configurações › Bluetooth e dispositivos › Reprodução Automática e desligue."]
+fix_command = "Set-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\AutoplayHandlers' -Name DisableAutoplay -Value 1"
+fix_requires_admin = false
