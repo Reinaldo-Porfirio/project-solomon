@@ -29,7 +29,7 @@ minuto."*
 | Tema | Decisão |
 |---|---|
 | Objetivo | **Portfólio** para vagas de Suporte N2, SysAdmin Jr, NOC e Monitoramento (ver roadmap de carreira). |
-| Plataforma | **Somente Windows 10/11.** Linux fica pausado: a VM está quebrada e o AvaNet já cobre Windows de outro ângulo. |
+| Plataforma | **Windows 10/11 na v0.3.** A versão **Linux (Ubuntu) vem na v0.4**, depois que as Fases 0 a 4 estiverem prontas. O código da v0.3 já nasce preparado para ela (seção 15). |
 | Linguagem | **Python 3.12.** Reaproveita a v0.2 e pratica "Python para automação", que está no roadmap. O AvaNet já mostra Go. |
 | Privilégio | **Usuário padrão.** Toda verificação tenta primeiro um método sem admin. O que exigir admin aparece como "não verificado", nunca como aprovado. |
 | Modo | **Somente leitura.** O Solomon nunca altera o sistema. A correção é mostrada e copiada, e quem executa é o usuário. Hardening automático fica para depois da v0.3. |
@@ -56,7 +56,7 @@ A v0.2 fica preservada na tag `v0.2-pentest` e não é apagada da história do g
 | `diagnostics/` (CPU, memória, processos...) | **Reduz** | Fica só o que alimenta verificações e a tela do host. |
 | `pentest/`, `lab.py`, comando `demo` | **Remove** | Fora do foco. Fica na tag. |
 | `tui/` | **Remove** | O visual escolhido não cabe em terminal. |
-| `platform/linux/` | **Remove por ora** | Volta quando houver Linux para validar. |
+| `platform/linux/` | **Remove por ora** | Volta na v0.4 (seção 15), reescrito sobre o catálogo novo. |
 
 ## 4. Arquitetura
 
@@ -108,6 +108,8 @@ Cada verificação é uma entrada TOML. Adicionar uma nova não exige código Py
 [[check]]
 id = "WIN-SMB-001"
 title = "SMBv1 desativado"
+platform = "windows"         # windows | linux (v0.4)
+collector = "powershell"     # powershell | sh (v0.4)
 category = "rede"
 severity = "alta"            # alta | media | baixa | info
 requires_admin = false
@@ -202,6 +204,8 @@ caso que passa e um que falha. Os casos de falso positivo conhecidos também vir
 - **Plano B, se o Docker Desktop não rodar** (virtualização com problema, como a VM): Zabbix
   numa VM gratuita da Oracle Cloud (Always Free), acessada por WireGuard. Isso ainda conta como
   prática de nuvem para o roadmap.
+- **Se a VM Ubuntu voltar a funcionar antes da Fase 4:** o Zabbix server roda nela (nativo ou
+  em Docker) no lugar do Docker Desktop. É mais simples e mais parecido com um ambiente de empresa.
 
 ## 9. Interface
 
@@ -269,13 +273,41 @@ faz e por que foi feita assim.
 | Docker Desktop não roda (virtualização com problema) | Plano B na seção 8 (Oracle Cloud + WireGuard). |
 | Roteador da operadora sem SNMP | Fase 5 é condicional; ICMP já sustenta a tela do host. |
 | Método sem admin muda entre versões do Windows | Fixtures por versão; a verificação cai para `NÃO VERIFICADO`, nunca para OK. |
-| Escopo crescer de novo (o que travou a v0.2) | Nada entra na v0.3 fora da seção 11. Ideias novas vão para o backlog. |
-| Lacuna de Linux no portfólio | O compose do Zabbix já pratica Linux em containers. A VM consertada (ou Ubuntu no WSL2 com systemd) volta para o Projeto 1 do roadmap. |
+| Escopo crescer de novo (o que travou a v0.2) | Nada entra na v0.3 fora da seção 11. Ideias novas vão para o backlog. Linux só começa depois das Fases 0 a 4, nunca em paralelo. |
+| Lacuna de Linux no portfólio | Versão Linux na v0.4 (seção 15). Até lá, o compose do Zabbix já pratica Linux em containers. |
 
 ## 14. Fora da v0.3 (backlog)
 
 - Hardening com prévia, backup e rollback.
 - Executável único (PyInstaller) e início junto com o Windows.
 - Verificações de GPO/Active Directory em laboratório próprio.
-- Volta do Linux (providers Ubuntu) e verificações de servidor.
 - Telas de Evidências e Relatórios desenhadas no canvas antes de implementar.
+
+## 15. Versão Linux (v0.4)
+
+**Decisão (2026-11-26):** depois da v0.3 para Windows, o Solomon ganha uma versão para Ubuntu,
+rodando na VM do homelab. Ela só começa quando as Fases 0 a 4 estiverem prontas.
+
+O que muda no Linux:
+
+| Parte | Linux |
+|---|---|
+| Catálogo de verificações | Novo, com coletor `sh`: SSH só com chave e sem root, ufw/nftables ativo, `unattended-upgrades`, sudoers, portas abertas, contas sem senha, permissões de arquivos sensíveis. Coincide com o endurecimento do Projeto 1 do roadmap. |
+| ICMP | Socket ICMP sem root (`net.ipv4.ping_group_range`), com o `ping` do sistema como alternativa. |
+| Execução contínua | Serviço `systemd` em vez de processo aberto pelo usuário. |
+| Zabbix | Agent 2 nativo no Ubuntu; o server pode rodar na própria VM. |
+| CI | Matriz com `ubuntu-latest` além do `windows-latest`. |
+
+Motor, nota, painel, SQLite, relatórios, SNMP e envio ao Zabbix são os mesmos da v0.3.
+Estimativa inicial: 15 a 20 h.
+
+**Regras de preparação, valendo desde a Fase 1** (custo quase zero agora, evitam reescrita):
+
+1. Toda entrada do catálogo declara `platform` e `collector`. O motor escolhe o executor pelo
+   `collector` e ignora entradas de outra plataforma.
+2. Execução de coletores e ICMP ficam atrás de uma interface (`CollectorRunner`, `IcmpProber`).
+   Na v0.3 só existe a implementação Windows.
+3. Nenhum módulo de `checks/engine.py`, `checks/scoring.py`, `store/`, `web/`, `zabbix/` ou
+   `reporting/` importa código específico do Windows (`ctypes.windll`, `winreg`, PowerShell).
+4. Caminhos de dados e config saem de uma única função, que já trata Windows e Linux.
+5. Testes do motor usam coletores falsos, para rodarem em qualquer sistema.
