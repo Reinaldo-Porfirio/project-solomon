@@ -18,6 +18,16 @@ def get_default_config_dir() -> Path:
         return Path.home() / ".config" / "solomon"
 
 
+def get_default_data_dir() -> Path:
+    """Where Solomon keeps its history database (machine-local, not roamed)."""
+    if os.name == "nt":
+        local = os.environ.get("LOCALAPPDATA")
+        if local:
+            return Path(local) / "Solomon"
+        return Path.home() / "AppData" / "Local" / "Solomon"
+    return Path(os.environ.get("XDG_DATA_HOME", Path.home() / ".local" / "share")) / "solomon"
+
+
 class ConfigManager:
     def __init__(self, config_dir: Path | None = None):
         self.config_dir = config_dir or get_default_config_dir()

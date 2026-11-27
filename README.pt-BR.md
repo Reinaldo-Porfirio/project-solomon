@@ -21,8 +21,8 @@
 |---|---|
 | 0. Faxina, arquivar a v0.2, CI | concluída |
 | 1. Motor de verificações declarativo (`solomon check`) | concluída |
-| 2. Histórico (SQLite) e painel local | próxima |
-| 3. Monitoramento de rede (ICMP) | planejada |
+| 2. Histórico (SQLite) e painel local (`solomon run`) | concluída |
+| 3. Monitoramento de rede (ICMP) | próxima |
 | 4. Integração com Zabbix | planejada |
 | 5. SNMP | planejada |
 | 6. Relatório HTML e release | planejada |
@@ -31,13 +31,14 @@
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\setup-windows.ps1
+.\solomon.cmd run                          # painel sala de controle em 127.0.0.1, histórico, verificação a cada hora
 .\solomon.cmd check                        # nota, cobertura e as 22 verificações, ~3 s
 .\solomon.cmd check --explain WIN-BLK-001  # por que importa e como corrigir
 .\solomon.cmd check --json > resultado.json  # saída para máquinas, com hashes SHA-256
 .\solomon.cmd check --strict               # código de saída 1 se houver FALHA (bom para CI)
 ```
 
-As 22 verificações rodam como usuário padrão, num único processo PowerShell, e só leem o sistema. O catálogo é TOML simples em [`src/solomon/checks/catalog/`](src/solomon/checks/catalog/).
+O painel escuta só em 127.0.0.1, abre por um link de uso único e guarda o histórico em SQLite com evidências com hash. As 22 verificações rodam como usuário padrão, num único processo PowerShell, e só leem o sistema. O catálogo é TOML simples em [`src/solomon/checks/catalog/`](src/solomon/checks/catalog/).
 
 O `-ExecutionPolicy Bypass` vale só para esse processo. O instalador não altera política do sistema, firewall, serviços nem permissões.
 

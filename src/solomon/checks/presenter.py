@@ -3,7 +3,7 @@
 from typing import Any
 
 from solomon import __version__
-from solomon.core.evidence import evidence_digest
+from solomon.core.evidence import Evidence, evidence_digest
 from solomon.core.redaction import Redactor
 from solomon.reporting import serializable
 
@@ -38,14 +38,18 @@ def ordered(results: list[CheckResult]) -> list[CheckResult]:
     )
 
 
+def seal_evidence(evidence: Evidence) -> dict[str, Any]:
+    """Serialize, redact secrets, then hash: the stored/exported form of an evidence."""
+    sealed: dict[str, Any] = Redactor.redact_data(serializable(evidence))
+    sealed["sha256"] = evidence_digest(sealed)
+    return sealed
+
+
 def to_dict(run: CheckRun) -> dict[str, Any]:
     results = []
     for result in ordered(run.results):
         check = result.definition
-        evidence = None
-        if result.evidence is not None:
-            evidence = Redactor.redact_data(serializable(result.evidence))
-            evidence["sha256"] = evidence_digest(evidence)
+        evidence = seal_evidence(result.evidence) if result.evidence is not None else None
         results.append(
             {
                 "id": check.id,
@@ -154,9 +158,9 @@ def render_explain(run: CheckRun, color: bool) -> str:
     if check.limitations:
         lines += ["", paint("LIMITAÇÕES", DIM), check.limitations]
     if result.evidence is not None:
-        evidence = Redactor.redact_data(serializable(result.evidence))
+        evidence = seal_evidence(result.evidence)
         lines += ["", paint(f"Evidência {evidence['evidence_id']} · sha256", DIM)]
-        lines.append(evidence_digest(evidence))
+        lines.append(evidence["sha256"])
     return "\n".join(lines)
 
 

@@ -24,7 +24,7 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "Dependencias inconsistentes no ambiente local." }
     & $solomonPython -m solomon status
     if ($LASTEXITCODE -ne 0) { throw "Falha na verificacao do Solomon." }
-    Write-Host "Pronto. Execute .\solomon.cmd audit para a primeira auditoria."
+    Write-Host "Pronto. Execute .\solomon.cmd run para abrir o painel."
 } finally {
     Pop-Location
 }

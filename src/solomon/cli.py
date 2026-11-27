@@ -5,8 +5,6 @@ import json
 import os
 import shutil
 import sys
-import uuid
-from datetime import UTC, datetime
 from pathlib import Path
 
 from . import __version__
@@ -14,89 +12,18 @@ from .checks.catalog import CATEGORIES, load_catalog
 from .checks.engine import CheckEngine
 from .checks.model import Status
 from .checks.presenter import render_explain, render_table, to_dict
-from .config import ConfigManager
+from .config import ConfigManager, get_default_data_dir
 from .core.exceptions import ConfigurationError
 from .logging import setup_logging
 from .platform.factory import get_platform_detector
-from .reporting import load_report, report_evidence, save_reports
-
-
-def _export(result, output: str) -> None:
-    for kind, path in save_reports(result, Path(output)).items():
-        print(f"Relatório {kind.upper()}: {path.resolve()}")
-
-
-def _summary(result) -> None:
-    print(f"Solomon — {result['kind']} / {result['session_status']}")
-    print(f"Alvo: {result['target']}")
-    for module, status in result["status"].items():
-        print(f"  {module:<15} {status}")
-    print(f"Evidências: {len(result['evidence'])} | Achados: {len(result['findings'])}")
-    health = result["security_health"]
-    print(
-        "Nota das verificações coletadas: "
-        + (f"{health}/100" if health is not None else "não calculada (sem cobertura suficiente)")
-    )
-    for finding in result["findings"]:
-        print(f"[{finding.severity.value}] {finding.finding_id}: {finding.title}")
-        print(
-            f"  Confiança: {round(finding.confidence * 100)}% | Prioridade: {finding.priority}/100"
-        )
-        print(f"  Justificativa: {finding.reasoning}")
-        print(f"  Correção: {finding.recommendation}")
-    for check in result.get("checks", []):
-        if check["status"] not in ("SUCCESS", "SKIPPED"):
-            print(f"  {check['module']}: {check['status']} — {check['reason']}")
-
-
-def cmd_local(args) -> int:
-    from .analysis.engine import AnalysisEngine
-    from .diagnostics.engine import DiagnosticsEngine
-
-    detector = get_platform_detector()
-    capabilities = detector.detect()
-    started = datetime.now(UTC).isoformat()
-    print(f"Coletando evidências locais em {capabilities.platform}...")
-    results = DiagnosticsEngine(detector).run()
-    evidence = [ev for result in results.values() for ev in result.evidence]
-    analysis = AnalysisEngine(capabilities.platform).run(evidence)
-    complete = all(result.status.value == "SUCCESS" for result in results.values())
-    report = {
-        "schema_version": 1,
-        "kind": args.command,
-        "session_id": f"LOCAL-{uuid.uuid4().hex[:12].upper()}",
-        "session_status": "COMPLETED" if complete else "PARTIAL",
-        "target": capabilities.platform,
-        "platform": capabilities.platform,
-        "started_at": started,
-        "ended_at": datetime.now(UTC).isoformat(),
-        "status": {name: result.status.value for name, result in results.items()},
-        "checks": [
-            {
-                "module": name,
-                "target": "local",
-                "status": result.status.value,
-                "reason": result.message or "",
-            }
-            for name, result in results.items()
-        ],
-        "evidence": evidence,
-        "findings": analysis.findings if args.command == "audit" else [],
-        "security_health": analysis.health.overall
-        if args.command == "audit" and evidence
-        else None,
-        "limitations": [
-            "Somente leitura; nenhuma configuração do Windows é modificada.",
-            "A nota considera somente as regras implementadas e as evidências disponíveis.",
-            "Coletores indisponíveis ou sem privilégios deixam lacunas na cobertura.",
-        ],
-    }
-    _summary(report)
-    _export(report, args.output)
-    return 0
-
 
 PRIVILEGE_LABELS = {"Administrator": "administrador", "Standard User": "usuário padrão"}
+MIN_INTERVAL_MINUTES = 5
+
+
+def _privilege(capabilities) -> str:
+    value = capabilities.privilege_level.value
+    return PRIVILEGE_LABELS.get(value, value)
 
 
 def cmd_check(args) -> int:
@@ -127,15 +54,77 @@ def cmd_check(args) -> int:
         if args.explain:
             print(render_explain(run, color))
         else:
-            privilege = capabilities.privilege_level.value
             width = shutil.get_terminal_size((120, 40)).columns
-            print(render_table(run, PRIVILEGE_LABELS.get(privilege, privilege), color, width))
+            print(render_table(run, _privilege(capabilities), color, width))
 
     if run.results and all(r.status is Status.ERROR for r in run.results):
         return 2
     if args.strict and any(r.status is Status.FAIL for r in run.results):
         return 1
     return 0
+
+
+def cmd_run(args) -> int:
+    """Scan on a schedule, keep history and serve the dashboard on 127.0.0.1."""
+    capabilities = get_platform_detector().detect()  # raises outside Windows
+    import secrets
+    import socket
+    import webbrowser
+
+    import uvicorn
+
+    from .platform.windows.powershell_runner import PowerShellRunner
+    from .service import ScanService
+    from .store.db import HistoryStore
+    from .web.app import create_app
+
+    interval = args.interval or int(args.config.get("scan.interval_minutes", 60))
+    if interval < MIN_INTERVAL_MINUTES:
+        raise ValueError(f"O intervalo mínimo é {MIN_INTERVAL_MINUTES} minutos.")
+
+    catalog = load_catalog("windows")
+    engine = CheckEngine("windows", capabilities.platform, [PowerShellRunner()])
+    store = HistoryStore(Path(args.db) if args.db else get_default_data_dir() / "solomon.db")
+    service = ScanService(store, lambda: engine.run(catalog), interval_seconds=interval * 60)
+
+    listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    listener.bind(("127.0.0.1", args.port))  # loopback only: never reachable from the network
+    port = listener.getsockname()[1]
+    token = secrets.token_urlsafe(32)
+    app = create_app(
+        store,
+        service,
+        catalog,
+        token,
+        allowed_hosts=("127.0.0.1", "localhost"),
+        allowed_origins=(f"http://127.0.0.1:{port}", f"http://localhost:{port}"),
+        platform_label=capabilities.platform,
+        privilege_label=_privilege(capabilities),
+    )
+    url = f"http://127.0.0.1:{port}/?token={token}"
+    print(f"Solomon {__version__} · painel local (somente este computador)")
+    print(f"Abra: {url}")
+    print(f"Verificação agora e a cada {interval} min · histórico em {store_path(args)}")
+    print("Ctrl+C para encerrar.", flush=True)
+
+    service.start()
+    if not args.no_browser:
+        webbrowser.open(url)
+    # Access log off: the opening URL carries the access token.
+    config = uvicorn.Config(
+        app, log_level="warning", access_log=False, server_header=False, date_header=False
+    )
+    try:
+        uvicorn.Server(config).run(sockets=[listener])
+    finally:
+        service.stop()
+        store.close()
+        listener.close()
+    return 0
+
+
+def store_path(args) -> Path:
+    return Path(args.db) if args.db else get_default_data_dir() / "solomon.db"
 
 
 def cmd_status(args) -> int:
@@ -147,27 +136,6 @@ def cmd_status(args) -> int:
     return 0
 
 
-def cmd_analyze(args) -> int:
-    from .analysis.engine import AnalysisEngine
-    from .analysis.health import HealthEngine
-
-    report = load_report(Path(args.input))
-    evidence = report_evidence(report)
-    platform_name = report.get("platform", report.get("target", ""))
-    findings = AnalysisEngine(platform_name).run(evidence).findings
-    report["findings"] = findings
-    report["security_health"] = HealthEngine().calculate(findings).overall if evidence else None
-    _summary(report)
-    _export(report, args.output)
-    return 0
-
-
-def cmd_report(args) -> int:
-    report = load_report(Path(args.input))
-    _export(report, args.output)
-    return 0
-
-
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="solomon",
@@ -176,6 +144,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--version", action="version", version=f"Solomon {__version__}")
     subparsers = parser.add_subparsers(dest="command")
+
+    run = subparsers.add_parser("run", help="Painel local com histórico e verificação periódica")
+    run.add_argument("--port", type=int, default=0, help="Porta local (padrão: livre)")
+    run.add_argument("--interval", type=int, help="Minutos entre verificações (padrão: 60)")
+    run.add_argument("--no-browser", action="store_true", help="Não abrir o navegador")
+    run.add_argument("--db", help="Arquivo do histórico (padrão: %%LOCALAPPDATA%%\\Solomon)")
+    run.set_defaults(func=cmd_run)
+
     check = subparsers.add_parser(
         "check", help="Verificações de postura de segurança do Windows (somente leitura)"
     )
@@ -185,19 +161,11 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--strict", action="store_true", help="Sai com código 1 se houver FALHA")
     check.add_argument("--no-color", action="store_true", help="Sem cores no terminal")
     check.set_defaults(func=cmd_check)
-    for command in ("diagnostics", "audit"):
-        sub = subparsers.add_parser(command, help="Auditoria herdada da v0.2 (sai na Fase 2)")
-        sub.add_argument("--output", default="reports", help="Diretório dos relatórios")
-        sub.set_defaults(func=cmd_local)
+
     status = subparsers.add_parser("status", help="Plataforma e capacidades")
     status.set_defaults(func=cmd_status)
     version = subparsers.add_parser("version", help="Versão")
     version.set_defaults(func=lambda args: print(f"Solomon {__version__}") or 0)
-    for command, handler in (("analyze", cmd_analyze), ("report", cmd_report)):
-        sub = subparsers.add_parser(command, help="Processar relatório salvo, sem coleta nova")
-        sub.add_argument("--input", required=True)
-        sub.add_argument("--output", default="reports")
-        sub.set_defaults(func=handler)
     return parser
 
 
@@ -215,6 +183,7 @@ def main(argv: list[str] | None = None) -> int:
     config = ConfigManager()
     try:
         config.load()
+        args.config = config
         return args.func(args)
     except (OSError, ValueError, TypeError, RuntimeError, ConfigurationError) as exc:
         print(f"Erro: {exc}", file=sys.stderr)

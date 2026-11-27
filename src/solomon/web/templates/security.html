@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% set active = "security" %}
+{% block title %}Segurança{% endblock %}
+{% block content %}
+{% if not selected %}
+<section class="panel empty">
+  <div class="panel-head"><span>SEGURANÇA</span></div>
+  <p class="empty-text">Ainda não há verificação concluída. A página atualiza sozinha.</p>
+</section>
+{% else %}
+{% set check = selected.check %}
+{% set result = selected.result %}
+<div class="split">
+  <aside class="panel list" aria-label="Lista de verificações">
+    <div class="panel-head"><span>VERIFICAÇÕES · {{ total }}</span></div>
+    <nav class="filters" aria-label="Filtrar por estado">
+      <a href="/seguranca/{{ check.id }}" class="chip all {{ 'on' if not filter }}">TODAS {{ total }}</a>
+      <a href="/seguranca/{{ check.id }}?estado=falha" class="chip fail {{ 'on' if filter == 'falha' }}">FALHA {{ counts.falha }}</a>
+      <a href="/seguranca/{{ check.id }}?estado=atencao" class="chip warn {{ 'on' if filter == 'atencao' }}">ATENÇÃO {{ counts.atencao }}</a>
+      <a href="/seguranca/{{ check.id }}?estado=ok" class="chip ok {{ 'on' if filter == 'ok' }}">OK {{ counts.ok }}</a>
+    </nav>
+    {% for group in groups %}
+    <div class="group">
+      <div class="group-head"><span>{{ group.label }}</span><span class="mono">{% if group.counts.fail %}{{ group.counts.fail }} ✕ {% endif %}{% if group.counts.warn %}{{ group.counts.warn }} ! {% endif %}{{ group.counts.ok }} OK</span></div>
+      {% for row in group.rows %}
+      <a class="item {{ 'selected' if row.check.id == check.id }}" href="/seguranca/{{ row.check.id }}{{ '?estado=' ~ filter if filter }}">
+        <span class="sq {{ row.css }}"></span>
+        <span class="item-title">{{ row.check.title }}</span>
+        <span class="mono muted small">{{ row.check.id[4:] }}</span>
+      </a>
+      {% endfor %}
+    </div>
+    {% else %}
+    <p class="empty-text">Nada neste filtro.</p>
+    {% endfor %}
+  </aside>
+
+  <div class="detail">
+    <section class="panel head-panel {{ selected.css }}" aria-label="Verificação selecionada">
+      <div class="head-row">
+        <div class="head-main">
+          <div class="mono muted">{{ check.id }} · {{ check.category|upper }}</div>
+          <h1>{{ check.title }}</h1>
+          <div class="badges mono">
+            <span class="pill {{ selected.css }}">{{ selected.label }}</span>
+            <span class="pill {{ selected.css if result.status.value in ('FAIL', 'WARN') else 'off' }}">GRAVIDADE {{ selected.severity }}</span>
+            <span class="pill off">VERIFICA SEM ADMIN</span>
+          </div>
+        </div>
+        {% if selected.gain %}
+        <div class="gain-box">
+          <div class="label">GANHO SE CORRIGIR</div>
+          <div class="gain-big mono">+{{ selected.gain }}</div>
+          <div class="mono muted small">{{ run.score }} → {{ run.score + selected.gain }} pontos</div>
+        </div>
+        {% endif %}
+      </div>
+      <div class="facts">
+        <div><div class="label">OBSERVADO</div><div class="fact mono {{ selected.css }}-text">{{ result.observed }}</div></div>
+        <div><div class="label">ESPERADO</div><div class="fact mono">{{ check.expected }}</div></div>
+        <div><div class="label">NESTE ESTADO DESDE</div><div class="fact mono">{{ change.since if change else '—' }}</div></div>
+      </div>
+      {% if result.reason %}<p class="reason">{{ result.reason }}</p>{% endif %}
+    </section>
+
+    <div class="row">
+      <section class="panel" aria-label="Por que importa">
+        <div class="panel-head"><span>POR QUE IMPORTA</span></div>
+        <div class="prose">
+          <p>{{ check.why }}</p>
+          {% if check.limitations %}<p class="muted">{{ check.limitations }}</p>{% endif %}
+        </div>
+      </section>
+      <section class="panel" aria-label="Como corrigir">
+        <div class="panel-head"><span>COMO CORRIGIR</span>{% if check.fix_command and check.fix_requires_admin %}<span class="amber">COMANDO EXIGE ADMIN</span>{% endif %}</div>
+        <ol class="steps">{% for step in check.fix_steps %}<li>{{ step }}</li>{% endfor %}</ol>
+        {% if check.fix_command %}
+        <pre class="code mono">{{ check.fix_command }}</pre>
+        <div class="actions"><button type="button" class="btn-amber" data-copy="{{ check.fix_command }}">COPIAR COMANDO</button></div>
+        {% endif %}
+      </section>
+    </div>
+
+    <div class="row">
+      <section class="panel" aria-label="Evidência">
+        <div class="panel-head"><span>EVIDÊNCIA {{ result.evidence.evidence_id if result.evidence else '' }}</span>
+          {% if result.evidence %}<span class="{{ 'ok-text' if result.evidence_intact else 'fail-text' }}">{{ '✓ ÍNTEGRA' if result.evidence_intact else '✕ ALTERADA' }}</span>{% endif %}</div>
+        {% if result.evidence %}
+        <dl class="kv">
+          <dt>Método</dt><dd class="mono">{{ result.evidence.collection_method }}</dd>
+          <dt>Coletado</dt><dd class="mono">{{ result.evidence.timestamp|hora('%d/%m/%Y %H:%M:%S') }}</dd>
+          <dt>SHA-256</dt><dd class="mono wrap">{{ result.evidence.sha256 }}</dd>
+        </dl>
+        <pre class="code mono dim">{{ evidence_json }}</pre>
+        {% else %}
+        <p class="empty-text">Sem evidência: a coleta não trouxe dados.</p>
+        {% endif %}
+      </section>
+      <section class="panel" aria-label="Histórico da verificação">
+        <div class="panel-head"><span>HISTÓRICO · ÚLTIMAS {{ history|length }}</span></div>
+        <div class="hist">{% for cell in history %}<span class="hist-cell {{ cell.css }}" title="{{ cell.title }}"></span>{% endfor %}</div>
+        <p class="prose">
+        {% if change and change.before %}
+          Passou de <b class="{{ change.before.value|lower }}-text">{{ change.before.label }}</b> para <b class="{{ change.after.value|lower }}-text">{{ change.after.label }}</b> em {{ change.since }}.
+        {% elif change %}
+          {{ change.after.label }} em todas as verificações registradas.
+        {% endif %}
+        </p>
+      </section>
+    </div>
+  </div>
+</div>
+{% endif %}
+{% endblock %}

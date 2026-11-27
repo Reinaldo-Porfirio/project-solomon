@@ -1,0 +1,97 @@
+{% extends "base.html" %}
+{% set active = "overview" %}
+{% block title %}Visão geral{% endblock %}
+{% block content %}
+{% if not run %}
+<section class="panel empty">
+  <div class="panel-head"><span>PRIMEIRA VERIFICAÇÃO</span></div>
+  <p class="empty-text">Coletando as configurações de segurança do Windows. Leva alguns segundos; a página atualiza sozinha.</p>
+</section>
+{% else %}
+<div class="row">
+  <section class="panel posture" aria-label="Postura de segurança">
+    <div class="panel-head"><span>POSTURA DE SEGURANÇA</span><span class="mono">VERIFICAÇÃO #{{ run.id }}</span></div>
+    <div class="score-line">
+      <div class="score mono">{{ run.score if run.score is not none else '—' }}</div>
+      <div class="score-side">
+        <div class="score-max mono">/100</div>
+        {% if delta is not none %}
+        <div class="delta {{ 'up' if delta > 0 else 'down' if delta < 0 else '' }}">{{ '%+d'|format(delta) if delta else 'igual' }} desde a anterior</div>
+        {% endif %}
+      </div>
+    </div>
+    <div class="label">COBERTURA · {{ run.verified }} DE {{ run.applicable }} VERIFICAÇÕES</div>
+    <div class="cells" role="img" aria-label="{{ run.counts.OK }} OK, {{ run.counts.WARN }} atenção, {{ run.counts.FAIL }} falha, {{ run.counts.NOT_VERIFIED + run.counts.ERROR }} sem verificação">
+      {% for css in cells %}<span class="cell {{ css }}"></span>{% endfor %}
+    </div>
+    <div class="legend mono">
+      <span><i class="sw ok"></i>{{ run.counts.OK }} OK</span>
+      <span><i class="sw warn"></i>{{ run.counts.WARN }} ATENÇÃO</span>
+      <span><i class="sw fail"></i>{{ run.counts.FAIL }} FALHA</span>
+      <span><i class="sw off"></i>{{ run.counts.NOT_VERIFIED + run.counts.ERROR }} SEM VERIFICAÇÃO</span>
+    </div>
+  </section>
+
+  <section class="panel alerts" aria-label="Alertas abertos">
+    <div class="panel-head"><span>ALERTAS ABERTOS</span><span class="fail-text">{{ run.counts.FAIL + run.counts.WARN }}</span></div>
+    {% for row in alerts %}
+    <a class="alert" href="/seguranca/{{ row.check.id }}">
+      <span class="alert-bar {{ row.css }}"></span>
+      <span class="alert-body">
+        <span class="mono muted small">{{ row.check.id }} · {{ row.severity }}</span>
+        <span class="alert-title">{{ row.check.title }}</span>
+        <span class="muted small">{{ row.result.observed }}</span>
+      </span>
+      <span class="mono gain">+{{ row.gain }}</span>
+    </a>
+    {% else %}
+    <p class="empty-text">Nenhuma falha ou atenção nesta verificação.</p>
+    {% endfor %}
+    <a class="more" href="/seguranca">VER TODAS AS VERIFICAÇÕES →</a>
+  </section>
+
+  <section class="panel chart" aria-label="Histórico da nota">
+    <div class="panel-head"><span>HISTÓRICO DA NOTA</span><span class="mono">ÚLTIMAS {{ chart.count }}</span></div>
+    <div class="chart-body">
+      <div class="axis mono"><span>100</span><span>50</span><span>0</span></div>
+      <svg class="bars" viewBox="0 0 {{ chart.view_width }} {{ chart.view_height }}" preserveAspectRatio="none" role="img" aria-label="Nota das últimas verificações">
+        <line x1="0" y1="{{ chart.view_height // 2 }}" x2="{{ chart.view_width }}" y2="{{ chart.view_height // 2 }}" class="gridline"></line>
+        {% for bar in chart.bars %}<rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.w }}" height="{{ bar.h }}" class="bar {{ bar.css }}"><title>{{ bar.title }}</title></rect>{% endfor %}
+      </svg>
+    </div>
+    <div class="stats">
+      <div><div class="label">ATUAL</div><div class="stat mono amber">{{ run.score if run.score is not none else '—' }}</div></div>
+      <div><div class="label">MÍNIMA</div><div class="stat mono">{{ chart.min if chart.min is not none else '—' }}</div></div>
+      <div><div class="label">MÁXIMA</div><div class="stat mono">{{ chart.max if chart.max is not none else '—' }}</div></div>
+    </div>
+  </section>
+</div>
+
+<section class="panel" aria-label="Verificações">
+  <div class="panel-head"><span>VERIFICAÇÕES · {{ run.host|upper }}</span><span>ORDEM: GRAVIDADE</span></div>
+  <div class="table-wrap">
+    <table class="checks">
+      <thead><tr><th>ESTADO</th><th>ID</th><th>VERIFICAÇÃO</th><th>OBSERVADO</th><th>GRAV.</th><th>EVIDÊNCIA SHA-256</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+        <tr>
+          <td><span class="pill {{ row.css }}">{{ row.label }}</span></td>
+          <td class="mono muted">{{ row.check.id }}</td>
+          <td><a href="/seguranca/{{ row.check.id }}">{{ row.check.title }}</a></td>
+          <td>{{ row.result.reason if row.result.status.value in ('ERROR', 'NOT_VERIFIED') else row.result.observed }}</td>
+          <td class="mono">{{ row.severity }}</td>
+          <td class="mono muted">{% if row.result.evidence %}{{ row.result.evidence.sha256[:4] }}…{{ row.result.evidence.sha256[-4:] }}{% if not row.result.evidence_intact %} <span class="fail-text">ALTERADA</span>{% endif %}{% else %}—{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endif %}
+{% endblock %}
+{% block footer %}
+{% if run %}
+<span>ÚLTIMA VERIFICAÇÃO {{ run.started_at|hora }} · {{ (run.duration_ms / 1000)|round(1) }} S</span>
+<span>{{ with_evidence }} EVIDÊNCIAS · {{ intact }} ÍNTEGRAS</span>
+{% endif %}
+{% endblock %}

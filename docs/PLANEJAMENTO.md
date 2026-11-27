@@ -1,6 +1,6 @@
 # Solomon — Planejamento v0.3
 
-> **Status:** Fases 0 e 1 concluídas (`solomon check` com 22 verificações). Próxima: Fase 2 (histórico e painel).
+> **Status:** Fases 0, 1 e 2 concluídas (`solomon check` e o painel `solomon run` com histórico). Próxima: Fase 3 (monitoramento ICMP).
 > **Criado em:** 2026-11-26 · **Última revisão:** 2026-11-26
 > Este documento é a fonte da verdade da v0.3. Decisões novas entram aqui.
 
@@ -51,8 +51,8 @@ A v0.2 fica preservada na tag `v0.2-pentest` e não é apagada da história do g
 | `powershell_command()` com UTF-8 explícito | **Mantém** | Resolve o problema de acentuação no PowerShell. |
 | `logging.py` com redação de segredos | **Mantém** | Continua útil (community SNMP, por exemplo). |
 | `reporting.py` | **Reescreve** | A base serve, mas o HTML precisa do novo estilo e o JSON muda de formato. |
-| `analysis/` (regras em classes Python) | **Substitui** | Vira catálogo declarativo (seção 5). Cinco classes de 60 linhas viram 22 entradas TOML. |
-| `analysis/health.py` | **Substitui** | A nota contava categorias sem coleta como 100. A nova conta só o que foi verificado (seção 6). |
+| `analysis/` (regras em classes Python) | **Removido na Fase 2** | Vira catálogo declarativo (seção 5). Cinco classes de 60 linhas viram 22 entradas TOML. |
+| `analysis/health.py` | **Removido na Fase 2** | A nota contava categorias sem coleta como 100. A nova conta só o que foi verificado (seção 6). |
 | `diagnostics/` (CPU, memória, processos...) | **Reduz** | Fica só o que alimenta verificações e a tela do host. |
 | `pentest/`, `lab.py`, comando `demo` | **Remove** | Fora do foco. Fica na tag. |
 | `tui/` | **Remove** | O visual escolhido não cabe em terminal. |
@@ -66,7 +66,7 @@ A v0.2 fica preservada na tag `v0.2-pentest` e não é apagada da história do g
  IcmpSendEcho ► │ monitor/  agendador → ICMP / SNMP → amostras → estados de alerta          │
  pysnmp ──────► │                                                                           │
                 │ store/    SQLite: execuções, resultados, evidências, amostras, alertas     │
-                │ web/      FastAPI em 127.0.0.1 → telas Jinja + CSS próprio + SVG          │
+                │ web/      Starlette em 127.0.0.1 → telas Jinja + CSS próprio + SVG        │
                 │ zabbix/   sender (trapper) + exportação de template                       │
                 │ reporting/ relatório HTML e JSON                                          │
                 └──────────────────────────────────────┬────────────────────────────────────┘
@@ -87,7 +87,7 @@ src/solomon/
     catalog/   protecao.toml, sistema.toml, rede.toml, contas.toml, atualizacoes.toml
   monitor/     icmp.py, snmp.py, scheduler.py, alerts.py
   store/       db.py, migrations/
-  web/         app.py, templates/, static/ (css, fontes, htmx local)
+  web/         app.py, views.py, templates/, static/ (css, js)
   zabbix/      sender.py, template.py
   reporting/   html.py, json.py
   cli.py
@@ -96,9 +96,11 @@ tests/         unit/, fixtures/powershell/*.json
 docs/          PLANEJAMENTO.md (este arquivo)
 ```
 
-Dependências novas: `fastapi`, `uvicorn`, `jinja2`, `pysnmp` (fork mantido pela LeXtudio; só
-na Fase 5). `tomllib` e `sqlite3` já vêm com o Python. Nenhum recurso externo é carregado
-pelo navegador: fontes e htmx ficam em `static/`.
+Dependências: `starlette`, `uvicorn` e `jinja2` (painel), `pysnmp` (fork mantido pela LeXtudio;
+só na Fase 5). `tomllib` e `sqlite3` já vêm com o Python. **Decisão da Fase 2:** Starlette no lugar
+do FastAPI, porque o painel não precisa da validação do Pydantic e fica mais leve (cerca de 46 MB de
+RAM rodando). Nenhum recurso externo é carregado pelo navegador: o JavaScript é próprio (sem htmx)
+e as fontes são as do Windows (Bahnschrift, Cascadia Mono, Consolas).
 
 ## 5. Catálogo de verificações
 
@@ -235,15 +237,28 @@ Telas da v0.3, todas no canvas de design:
 | Evidências | Busca por ID ou hash, verificação de integridade, exportação. (Visual a desenhar.) |
 | Relatórios | Gerar e listar relatórios HTML e JSON. (Visual a desenhar.) |
 
-Implementação: Jinja + CSS próprio com os tokens do canvas. Gráficos em **SVG gerado no
-servidor** (sem biblioteca de gráficos). Atualização parcial com htmx a cada 30 s.
+Implementação (Fase 2): Jinja com escape automático + CSS próprio com os tokens do canvas.
+Gráficos em **SVG gerado no servidor** (sem biblioteca de gráficos), com geometria em atributos
+para não precisar de estilo inline. Um JavaScript pequeno consulta `/api/estado` (a cada 2 s
+durante uma verificação, a cada 15 s fora dela) e recarrega a página quando chega uma verificação
+nova, inclusive as agendadas.
 
 ## 10. Segurança do próprio Solomon
 
-- Painel só em `127.0.0.1`, porta aleatória, com **token** na URL de abertura. Outra pessoa na
-  rede não acessa, e outro programa no PC não aciona nada sem o token.
-- A única ação que muda algo é "Verificar agora", que só **lê**. É um POST com token
-  anti-CSRF.
+Implementado na Fase 2 e coberto por testes:
+
+- O servidor escuta **só em `127.0.0.1`**, numa porta livre, e recusa qualquer outro cabeçalho
+  `Host`, o que bloqueia ataques de *DNS rebinding*.
+- O terminal mostra uma URL com uma **chave aleatória**. Ao abrir, ela vira um cookie de sessão
+  `HttpOnly` e `SameSite=Strict`, e a página redireciona para tirar a chave da barra de endereço e
+  do histórico. Sem o cookie, toda página e toda API respondem 401.
+- O log de acesso do servidor fica desligado, para a chave não ir parar em log.
+- A única ação que muda algo é "Verificar agora", que só **lê**. É um POST que exige cookie,
+  cabeçalho anti-CSRF e `Origin` do próprio painel.
+- CSP estrita: sem script ou estilo inline, sem recursos externos, sem iframe. Também
+  `nosniff`, `no-referrer`, `X-Frame-Options: DENY` e `Cache-Control: no-store`.
+- Todo dado vindo do sistema é tratado como não confiável e escapado (há teste com
+  `<script>` num nome de compartilhamento).
 - Comandos de correção são **mostrados, nunca executados**.
 - Relatórios e envios ao Zabbix nunca levam segredos (community SNMP, tokens, nomes de
   usuário além do necessário).

@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="csrf" content="{{ csrf }}">
+<title>{% block title %}Solomon{% endblock %} · Solomon</title>
+<link rel="stylesheet" href="/static/app.css">
+<script src="/static/app.js" defer></script>
+</head>
+<body data-run-id="{{ run_id }}" data-running="{{ 'true' if running else 'false' }}">
+<header class="top">
+  <a class="brand" href="/">
+    <span class="brand-mark">SLM</span>
+    <span>
+      <span class="brand-name">SOLOMON</span>
+      <span class="brand-sub mono">CENTRAL DE OPERAÇÕES · v{{ version }}</span>
+    </span>
+  </a>
+  <nav class="nav" aria-label="Seções">
+    <a href="/" class="{{ 'active' if active == 'overview' }}">VISÃO GERAL</a>
+    <span class="disabled" title="Chega na Fase 3">HOSTS</span>
+    <a href="/seguranca" class="{{ 'active' if active == 'security' }}">SEGURANÇA</a>
+  </nav>
+  <div class="spacer"></div>
+  <div class="who mono">
+    <div>{{ platform|upper }}</div>
+    <div>{{ privilege|upper }}{% if run %} · <span class="amber">{{ run.started_at|hora }}</span>{% endif %}</div>
+  </div>
+  <button type="button" class="btn-scan" data-action="scan">{{ 'VERIFICANDO…' if running else 'VERIFICAR AGORA' }}</button>
+</header>
+
+<div class="ticker mono" aria-label="Eventos recentes">
+  <span class="ticker-tag">AO VIVO</span>
+  <span class="ticker-text">{% if ticker %}{{ ticker|join('  ///  ') }}{% else %}AGUARDANDO A PRIMEIRA VERIFICAÇÃO{% endif %}</span>
+</div>
+
+<main class="main">
+{% block content %}{% endblock %}
+</main>
+
+<footer class="foot mono">
+  <span>COLETA SOMENTE LEITURA · NENHUMA CONFIGURAÇÃO ALTERADA</span>
+  {% block footer %}{% endblock %}
+</footer>
+<div class="toast mono" role="status" aria-live="polite" hidden></div>
+</body>
+</html>
