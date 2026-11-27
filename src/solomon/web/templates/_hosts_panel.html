@@ -1,0 +1,31 @@
+{# Host cards shared by the overview and the hosts screen. Expects: cards, local, online. #}
+<div class="host-grid">
+  {% for card in cards %}
+  <a class="host-card" href="/hosts/{{ card.host.address }}">
+    <span class="host-top">
+      <span class="lamp {{ card.css }}"></span>
+      <span class="host-name">{{ card.host.name }}</span>
+      <span class="tag {{ card.css }} mono">{{ card.state }}</span>
+    </span>
+    <span class="mono muted small">{{ card.host.address }} · ICMP</span>
+    <svg class="spark" viewBox="0 0 {{ card.spark.w }} {{ card.spark.h }}" preserveAspectRatio="none" aria-hidden="true">
+      {% for bar in card.spark.bars %}<rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.w }}" height="{{ bar.h }}" class="bar {{ bar.css }}"></rect>{% endfor %}
+    </svg>
+    <span class="host-metrics mono"><span>LAT <b>{{ card.latency }}</b></span><span>PERDA <b>{{ card.loss }}</b></span><span class="muted">JITTER {{ card.jitter }}</span></span>
+  </a>
+  {% endfor %}
+  {% if local %}
+  <div class="host-card local">
+    <span class="host-top">
+      <span class="lamp ok"></span>
+      <span class="host-name">Este PC</span>
+      <span class="tag ok mono">LOCAL</span>
+    </span>
+    <span class="mono muted small">CPU nos últimos ciclos · {{ local.at }}</span>
+    <svg class="spark" viewBox="0 0 {{ local.spark.w }} {{ local.spark.h }}" preserveAspectRatio="none" aria-hidden="true">
+      {% for bar in local.spark.bars %}<rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.w }}" height="{{ bar.h }}" class="bar {{ bar.css }}"></rect>{% endfor %}
+    </svg>
+    <span class="host-metrics mono"><span>CPU <b>{{ local.cpu }}</b></span><span>RAM <b>{{ local.ram }}</b></span><span class="muted">DISCO {{ local.disk }}</span></span>
+  </div>
+  {% endif %}
+</div>

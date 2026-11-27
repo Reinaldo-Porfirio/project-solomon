@@ -1,0 +1,15 @@
+{# Latency bars with threshold line and loss strip. Expects: c (latency_chart data), labels. #}
+<div class="chart-body">
+  <div class="axis mono"><span>{{ c.top }} ms</span><span>{{ c.mid }}</span><span>0</span></div>
+  <div class="lat-wrap">
+    <svg class="bars tall" viewBox="0 0 {{ c.w }} {{ c.h }}" preserveAspectRatio="none" role="img" aria-label="Latência média por intervalo">
+      <line x1="0" y1="{{ c.h // 2 }}" x2="{{ c.w }}" y2="{{ c.h // 2 }}" class="gridline"></line>
+      {% for bar in c.bars %}<rect x="{{ bar.x }}" y="{{ bar.y }}" width="{{ bar.w }}" height="{{ bar.h }}" class="bar {{ bar.css }}"><title>{{ bar.title }}</title></rect>{% endfor %}
+      <line x1="0" y1="{{ c.threshold_y }}" x2="{{ c.w }}" y2="{{ c.threshold_y }}" class="threshold"></line>
+    </svg>
+    <svg class="loss" viewBox="0 0 {{ c.w }} 10" preserveAspectRatio="none" aria-label="Perda de pacotes por intervalo">
+      {% for cell in c.loss %}<rect x="{{ cell.x }}" y="0" width="{{ cell.w }}" height="10" class="loss-cell {{ cell.css }}"><title>{{ cell.title }}</title></rect>{% endfor %}
+    </svg>
+    <div class="chart-foot mono"><span>{{ labels[0] }}</span><span>linha âmbar = gatilho {{ c.threshold }} ms · faixa = perda</span><span>{{ labels[1] }}</span></div>
+  </div>
+</div>

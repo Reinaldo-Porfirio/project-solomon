@@ -107,14 +107,15 @@ def score_bars(history: Sequence[tuple[int, str, int | None]], height: int = 120
     }
 
 
-def ticker(events: Sequence[Event]) -> list[str]:
+def ticker_lines(events: Sequence[Event]) -> list[str]:
+    """One ticker line per event, same order and length as ``events``."""
     items = []
-    for event in events[:8]:
+    for event in events:
         time = local_time(event.at, "%H:%M")
-        if event.kind == "run":
-            items.append(f"{time} {event.text.upper()}")
-        elif event.before and event.after:
+        if event.kind == "change" and event.before and event.after:
             items.append(f"{time} {event.check_id} {event.before.label} → {event.after.label}")
+        else:
+            items.append(f"{time} {event.text.upper()}")
     return items
 
 

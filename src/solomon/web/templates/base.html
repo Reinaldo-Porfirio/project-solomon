@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/static/app.css">
 <script src="/static/app.js" defer></script>
 </head>
-<body data-run-id="{{ run_id }}" data-running="{{ 'true' if running else 'false' }}">
+<body data-run-id="{{ run_id }}" data-running="{{ 'true' if running else 'false' }}" data-cycle="{{ cycle }}" data-live="{{ 'true' if live else 'false' }}">
 <header class="top">
   <a class="brand" href="/">
     <span class="brand-mark">SLM</span>
@@ -19,7 +19,7 @@
   </a>
   <nav class="nav" aria-label="Seções">
     <a href="/" class="{{ 'active' if active == 'overview' }}">VISÃO GERAL</a>
-    <span class="disabled" title="Chega na Fase 3">HOSTS</span>
+    <a href="/hosts" class="{{ 'active' if active == 'hosts' }}">HOSTS</a>
     <a href="/seguranca" class="{{ 'active' if active == 'security' }}">SEGURANÇA</a>
   </nav>
   <div class="spacer"></div>

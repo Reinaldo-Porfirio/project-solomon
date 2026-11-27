@@ -2,15 +2,10 @@
 {% set active = "overview" %}
 {% block title %}Visão geral{% endblock %}
 {% block content %}
-{% if not run %}
-<section class="panel empty">
-  <div class="panel-head"><span>PRIMEIRA VERIFICAÇÃO</span></div>
-  <p class="empty-text">Coletando as configurações de segurança do Windows. Leva alguns segundos; a página atualiza sozinha.</p>
-</section>
-{% else %}
 <div class="row">
   <section class="panel posture" aria-label="Postura de segurança">
-    <div class="panel-head"><span>POSTURA DE SEGURANÇA</span><span class="mono">VERIFICAÇÃO #{{ run.id }}</span></div>
+    <div class="panel-head"><span>POSTURA DE SEGURANÇA</span><span class="mono">{% if run %}VERIFICAÇÃO #{{ run.id }}{% else %}AGUARDANDO{% endif %}</span></div>
+    {% if run %}
     <div class="score-line">
       <div class="score mono">{{ run.score if run.score is not none else '—' }}</div>
       <div class="score-side">
@@ -30,11 +25,33 @@
       <span><i class="sw fail"></i>{{ run.counts.FAIL }} FALHA</span>
       <span><i class="sw off"></i>{{ run.counts.NOT_VERIFIED + run.counts.ERROR }} SEM VERIFICAÇÃO</span>
     </div>
+    {% else %}
+    <p class="empty-text">Coletando as configurações de segurança do Windows. Leva alguns segundos; a página atualiza sozinha.</p>
+    {% endif %}
+  </section>
+
+  <section class="panel hosts-panel" aria-label="Hosts monitorados">
+    <div class="panel-head"><span>HOSTS MONITORADOS</span><span>{{ online }} / {{ cards|length }} RESPONDENDO</span></div>
+    {% if cards or local %}
+      {% include "_hosts_panel.html" %}
+    {% else %}
+      <p class="empty-text">{% if monitoring %}Nenhum host configurado. <a href="/hosts">Adicione o roteador</a> para começar.{% else %}Monitoramento desligado nesta execução.{% endif %}</p>
+    {% endif %}
   </section>
 
   <section class="panel alerts" aria-label="Alertas abertos">
-    <div class="panel-head"><span>ALERTAS ABERTOS</span><span class="fail-text">{{ run.counts.FAIL + run.counts.WARN }}</span></div>
-    {% for row in alerts %}
+    <div class="panel-head"><span>ALERTAS ABERTOS</span><span class="fail-text">{{ net_alerts|length + (run.counts.FAIL + run.counts.WARN if run else 0) }}</span></div>
+    {% for a in net_alerts %}
+    <a class="alert" href="/hosts/{{ a.host }}">
+      <span class="alert-bar {{ a.css }}"></span>
+      <span class="alert-body">
+        <span class="mono muted small">{{ a.since }} · REDE · {{ a.severity }}</span>
+        <span class="alert-title">{{ a.detail }}</span>
+        <span class="muted small">{{ a.host }}</span>
+      </span>
+    </a>
+    {% endfor %}
+    {% for row in alerts[:6 - net_alerts|length] %}
     <a class="alert" href="/seguranca/{{ row.check.id }}">
       <span class="alert-bar {{ row.css }}"></span>
       <span class="alert-body">
@@ -44,12 +61,27 @@
       </span>
       <span class="mono gain">+{{ row.gain }}</span>
     </a>
-    {% else %}
-    <p class="empty-text">Nenhuma falha ou atenção nesta verificação.</p>
     {% endfor %}
+    {% if not net_alerts and not alerts %}<p class="empty-text">Nada aberto agora.</p>{% endif %}
     <a class="more" href="/seguranca">VER TODAS AS VERIFICAÇÕES →</a>
   </section>
+</div>
 
+<div class="row">
+  {% if latency %}
+  <section class="panel wide" aria-label="Latência do host principal">
+    <div class="panel-head"><span>LATÊNCIA · {{ primary.name|upper }} · 24 H</span><span class="mono">ICMP 1/MIN</span></div>
+    {% set labels = ('há 24 h', 'agora') %}
+    {% with c = latency %}{% include "_latency_chart.html" %}{% endwith %}
+    <div class="stats">
+      <div><div class="label">MÉDIA</div><div class="stat mono">{{ ms(primary_stats.avg) }}</div></div>
+      <div><div class="label">PICO</div><div class="stat mono {{ 'amber' if primary_stats.peak and primary_stats.peak > primary.latency_ms }}">{{ ms(primary_stats.peak) }}</div></div>
+      <div><div class="label">DISPONIB.</div><div class="stat mono">{{ '%.1f%%'|format(primary_stats.availability) if primary_stats.availability is not none else '—' }}</div></div>
+    </div>
+  </section>
+  {% endif %}
+
+  {% if run %}
   <section class="panel chart" aria-label="Histórico da nota">
     <div class="panel-head"><span>HISTÓRICO DA NOTA</span><span class="mono">ÚLTIMAS {{ chart.count }}</span></div>
     <div class="chart-body">
@@ -65,8 +97,10 @@
       <div><div class="label">MÁXIMA</div><div class="stat mono">{{ chart.max if chart.max is not none else '—' }}</div></div>
     </div>
   </section>
+  {% endif %}
 </div>
 
+{% if run %}
 <section class="panel" aria-label="Verificações">
   <div class="panel-head"><span>VERIFICAÇÕES · {{ run.host|upper }}</span><span>ORDEM: GRAVIDADE</span></div>
   <div class="table-wrap">

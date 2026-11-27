@@ -1,6 +1,6 @@
 # Solomon — Planejamento v0.3
 
-> **Status:** Fases 0, 1 e 2 concluídas (`solomon check` e o painel `solomon run` com histórico). Próxima: Fase 3 (monitoramento ICMP).
+> **Status:** Fases 0 a 3 concluídas (`solomon check`, painel com histórico e monitoramento ICMP com alertas). Próxima: Fase 4 (Zabbix na VM Ubuntu).
 > **Criado em:** 2026-11-26 · **Última revisão:** 2026-11-26
 > Este documento é a fonte da verdade da v0.3. Decisões novas entram aqui.
 
@@ -192,12 +192,12 @@ valida a sintaxe PowerShell do lote inteiro e roda a coleta real.
 
 | Item | Decisão |
 |---|---|
-| Hosts | Arquivo `hosts.toml` (nome, IP, protocolos). A tela "Adicionar host" grava nele. |
-| ICMP | API do Windows `IcmpSendEcho` (`iphlpapi.dll`) via `ctypes`. Funciona **sem admin**, diferente de socket raw. |
-| Frequência | ICMP a cada 60 s (4 pacotes); SNMP a cada 5 min; verificações de segurança a cada 1 h. |
-| Métricas | Latência média, pico, perda, jitter (desvio padrão), disponibilidade. |
-| Alertas | Máquina de estados `OK → PROBLEMA → RESOLVIDO` com histerese: abre após 3 ciclos ruins e fecha após 3 bons. Evita alerta piscando. |
-| Retenção | Amostras brutas por 7 dias; agregados de hora por 90 dias. |
+| Hosts | `%APPDATA%\Solomon\hosts.toml` (nome, endereço, gatilho de latência). Na primeira execução o Solomon detecta o **gateway padrão** e já cadastra o roteador. A tela de Hosts adiciona e remove (validado e gravado de forma atômica). Até 32 hosts, **só IPv4** nesta versão. |
+| ICMP | API do Windows `IcmpSendEcho` (`iphlpapi.dll`) via `ctypes`. Funciona **sem admin**, diferente de socket raw. A chamada libera o GIL, então os hosts são pingados em paralelo (até 16 threads). |
+| Frequência | ICMP a cada 60 s (4 pacotes, timeout de 1 s); SNMP a cada 5 min (Fase 5); verificações de segurança a cada 1 h. |
+| Métricas | Latência média e pico, perda, jitter (diferença média entre respostas consecutivas, estilo RFC 3550), disponibilidade. **Este PC:** CPU, RAM e disco via `psutil`. |
+| Alertas | Dois tipos: **indisponível** (100% de perda) e **latência alta** (média acima do gatilho do host). Abre após 3 ciclos ruins e fecha após 3 bons, sem piscar. Latência não é avaliada enquanto o host está fora. Alertas abertos sobrevivem a reinícios e fecham sozinhos se o host for removido. |
+| Retenção | Amostras brutas por 7 dias; agregados por hora por 90 dias (tabela `hourly`, atualizada a cada ciclo); alertas fechados por 90 dias. |
 | SNMP | v2c, somente leitura: `sysUpTime`, `ifTable` (estado, velocidade, octetos, erros). A community fica num arquivo de config local, fora do git. |
 
 ## 8. Integração com o Zabbix

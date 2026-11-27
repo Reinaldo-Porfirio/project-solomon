@@ -34,11 +34,30 @@ Não é preciso ativar a virtualenv: `solomon.cmd` usa o interpretador local, li
 - O histórico fica em `%LOCALAPPDATA%\Solomon\solomon.db` (SQLite). As evidências são guardadas com hash SHA-256; se alguém alterar o banco, o painel mostra "ALTERADA".
 - `Ctrl+C` no terminal encerra.
 
+### Monitoramento de rede
+
+Na primeira execução o Solomon descobre o gateway padrão e começa a monitorar o roteador. Outros aparelhos entram pela tela **HOSTS › Adicionar host** (IPv4 ou nome) ou editando `%APPDATA%\Solomon\hosts.toml`:
+
+```toml
+[[host]]
+name = "Impressora"
+address = "192.168.0.40"
+latency_ms = 100   # gatilho do alerta de latência alta
+```
+
+- 4 pings por minuto para cada host, sem administrador (API `IcmpSendEcho` do Windows).
+- Alerta de **indisponível** após 3 minutos sem resposta e de **latência alta** após 3 ciclos acima do gatilho. Os dois fecham sozinhos depois de 3 ciclos bons.
+- O card **Este PC** mostra CPU, RAM e disco do próprio computador.
+- `solomon run --no-monitor` desliga o monitoramento.
+
 O intervalo padrão pode ser mudado em `%APPDATA%\Solomon\config.toml`:
 
 ```toml
 [scan]
 interval_minutes = 30
+
+[monitor]
+interval_seconds = 60   # mínimo 30
 ```
 
 ## Verificação no terminal (`solomon check`)

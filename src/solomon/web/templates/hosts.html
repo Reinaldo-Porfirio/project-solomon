@@ -1,0 +1,101 @@
+{% extends "base.html" %}
+{% set active = "hosts" %}
+{% block title %}Hosts{% endblock %}
+{% block content %}
+{% if missing %}
+<section class="panel empty">
+  <div class="panel-head"><span>HOST NÃO ENCONTRADO</span></div>
+  <p class="empty-text">{{ missing }} não está na lista de monitoramento. <a href="/hosts">Voltar para os hosts</a>.</p>
+</section>
+{% else %}
+<div class="split">
+  <aside class="list-col" aria-label="Hosts">
+    <div class="label">HOSTS · {{ online }} / {{ cards|length }} RESPONDENDO</div>
+    {% for card in cards %}
+    <a class="host-row {{ 'selected' if selected and card.host.address == selected.address }}" href="/hosts/{{ card.host.address }}">
+      <span class="host-top"><span class="lamp {{ card.css }}"></span><span class="host-name">{{ card.host.name }}</span><span class="mono small {{ card.css }}-text">{{ card.latency if card.css != 'fail' else 'OFF' }}</span></span>
+      <span class="mono muted small">{{ card.host.address }}</span>
+    </a>
+    {% else %}
+    <p class="empty-text muted">Nenhum host ainda. Adicione o roteador abaixo.</p>
+    {% endfor %}
+    {% if local %}
+    <div class="host-row">
+      <span class="host-top"><span class="lamp ok"></span><span class="host-name">Este PC</span><span class="mono small">CPU {{ local.cpu }}</span></span>
+      <span class="mono muted small">RAM {{ local.ram }} · DISCO {{ local.disk }}</span>
+    </div>
+    {% endif %}
+    <form class="panel add-host" data-action="add-host" aria-label="Adicionar host">
+      <div class="panel-head"><span>ADICIONAR HOST</span></div>
+      <label>Nome <input name="name" required maxlength="40" placeholder="Impressora"></label>
+      <label>IPv4 ou nome <input name="address" required maxlength="253" placeholder="192.168.0.40"></label>
+      <label>Gatilho de latência (ms) <input name="latency_ms" type="number" min="1" max="10000" value="100"></label>
+      <button type="submit" class="btn-amber">ADICIONAR</button>
+    </form>
+  </aside>
+
+  <div class="detail">
+  {% if selected %}
+    <section class="panel" aria-label="Resumo do host">
+      <div class="host-head">
+        <span class="lamp big {{ card.css }}"></span>
+        <h1>{{ selected.name|upper }}</h1>
+        <span class="mono muted">{{ selected.address }}</span>
+        <span class="spacer"></span>
+        <span class="badges mono">
+          <span class="pill {{ card.css }}">{{ card.state }}</span>
+          <span class="pill off">ICMP 4 × 1/MIN</span>
+          <span class="pill off">GATILHO {{ selected.latency_ms }} MS</span>
+        </span>
+      </div>
+      <div class="kpis">
+        <div><div class="label">LATÊNCIA AGORA</div><div class="kpi mono">{{ ms(now_sample.rtt_avg) if now_sample else '—' }}</div><div class="mono muted small">média 24 h: {{ ms(stats.avg) }}</div></div>
+        <div><div class="label">PICO 24 H</div><div class="kpi mono {{ 'warn-text' if stats.peak and stats.peak > selected.latency_ms }}">{{ ms(stats.peak) }}</div><div class="mono muted small">maior resposta</div></div>
+        <div><div class="label">PERDA 24 H</div><div class="kpi mono">{{ '%.1f%%'|format(stats.loss_pct) if stats.loss_pct is not none else '—' }}</div><div class="mono muted small">pacotes sem resposta</div></div>
+        <div><div class="label">JITTER</div><div class="kpi mono">{{ ms(stats.jitter) }}</div><div class="mono muted small">variação média</div></div>
+        <div><div class="label">DISPONIBILIDADE</div><div class="kpi mono {{ 'ok-text' if stats.availability == 100 }}">{{ '%.1f%%'|format(stats.availability) if stats.availability is not none else '—' }}</div><div class="mono muted small">{{ stats.cycles }} ciclos em 24 h</div></div>
+      </div>
+    </section>
+
+    <section class="panel" aria-label="Latência e perda">
+      <div class="panel-head"><span>LATÊNCIA E PERDA</span>
+        <span class="seg mono"><a href="/hosts/{{ selected.address }}" class="{{ 'on' if window == '24h' }}">24 H</a><a href="/hosts/{{ selected.address }}?janela=7d" class="{{ 'on' if window == '7d' }}">7 D</a></span></div>
+      {% set labels = ('há 24 h', 'agora') if window == '24h' else ('há 7 dias', 'agora') %}
+      {% with c = detail_chart %}{% include "_latency_chart.html" %}{% endwith %}
+    </section>
+
+    <div class="row">
+      <section class="panel" aria-label="Alertas do host">
+        <div class="panel-head"><span>ALERTAS · {{ selected.name|upper }}</span><span class="mono">{{ history_rows|length }}</span></div>
+        {% for a in history_rows %}
+        <div class="event">
+          <span class="alert-bar {{ a.css }}"></span>
+          <span class="event-body">
+            <span class="mono muted small">{{ a.opened }}{% if a.closed %} → {{ a.closed }} · {{ a.minutes }} min{% else %} · ABERTO{% endif %}</span>
+            <span>{{ a.detail }}{% if a.closed_detail %} · <span class="muted">{{ a.closed_detail }}</span>{% endif %}</span>
+          </span>
+        </div>
+        {% else %}
+        <p class="empty-text">Nenhum alerta registrado para este host.</p>
+        {% endfor %}
+      </section>
+      <section class="panel" aria-label="Gerenciar host">
+        <div class="panel-head"><span>MONITORAMENTO</span></div>
+        <div class="prose">
+          <p>Alerta de <b>indisponível</b> após 3 ciclos sem resposta e de <b>latência alta</b> após 3 ciclos acima de {{ selected.latency_ms }} ms. Os dois fecham sozinhos após 3 ciclos bons.</p>
+          <p class="muted">Amostras guardadas por 7 dias; médias por hora, por 90 dias.</p>
+        </div>
+        <div class="actions"><button type="button" class="btn-ghost" data-action="remove-host" data-address="{{ selected.address }}" data-name="{{ selected.name }}">PARAR DE MONITORAR</button></div>
+      </section>
+    </div>
+  {% else %}
+    <section class="panel empty">
+      <div class="panel-head"><span>MONITORAMENTO DE REDE</span></div>
+      <p class="empty-text">Adicione o primeiro host (o roteador costuma ser o melhor começo). O Solomon envia 4 pings por minuto, sem precisar de administrador.</p>
+    </section>
+  {% endif %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}
+{% block footer %}<span>ICMP SEM ADMINISTRADOR · IPv4</span>{% endblock %}

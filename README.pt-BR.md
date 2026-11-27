@@ -22,8 +22,8 @@
 | 0. Faxina, arquivar a v0.2, CI | concluída |
 | 1. Motor de verificações declarativo (`solomon check`) | concluída |
 | 2. Histórico (SQLite) e painel local (`solomon run`) | concluída |
-| 3. Monitoramento de rede (ICMP) | próxima |
-| 4. Integração com Zabbix | planejada |
+| 3. Monitoramento de rede (ICMP) | concluída |
+| 4. Integração com Zabbix | próxima |
 | 5. SNMP | planejada |
 | 6. Relatório HTML e release | planejada |
 

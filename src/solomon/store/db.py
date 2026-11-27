@@ -18,6 +18,8 @@ from solomon.checks.model import Status
 from solomon.checks.presenter import seal_evidence
 from solomon.core.evidence import evidence_digest
 
+from .monitoring import MonitoringRecords
+
 MIGRATIONS: Sequence[str] = (
     """
     CREATE TABLE runs (
@@ -43,6 +45,46 @@ MIGRATIONS: Sequence[str] = (
         PRIMARY KEY (run_id, check_id)
     );
     CREATE INDEX results_by_check ON results (check_id, run_id);
+    """,
+    """
+    CREATE TABLE samples (
+        host TEXT NOT NULL,
+        ts INTEGER NOT NULL,
+        sent INTEGER NOT NULL,
+        received INTEGER NOT NULL,
+        rtt_avg REAL,
+        rtt_max REAL,
+        jitter REAL,
+        PRIMARY KEY (host, ts)
+    ) WITHOUT ROWID;
+    CREATE TABLE hourly (
+        host TEXT NOT NULL,
+        hour INTEGER NOT NULL,
+        cycles INTEGER NOT NULL,
+        sent INTEGER NOT NULL,
+        received INTEGER NOT NULL,
+        rtt_sum REAL NOT NULL,
+        rtt_n INTEGER NOT NULL,
+        rtt_max REAL,
+        PRIMARY KEY (host, hour)
+    ) WITHOUT ROWID;
+    CREATE TABLE local_samples (
+        ts INTEGER PRIMARY KEY,
+        cpu REAL NOT NULL,
+        ram REAL NOT NULL,
+        disk REAL NOT NULL
+    );
+    CREATE TABLE alerts (
+        id INTEGER PRIMARY KEY,
+        host TEXT NOT NULL,
+        kind TEXT NOT NULL,
+        opened_ts INTEGER NOT NULL,
+        closed_ts INTEGER,
+        detail TEXT NOT NULL,
+        closed_detail TEXT
+    );
+    CREATE INDEX alerts_open ON alerts (closed_ts, host);
+    CREATE INDEX alerts_by_host ON alerts (host, opened_ts);
     """,
 )
 DEFAULT_KEEP_RUNS = 2000  # ~83 days of hourly checks
@@ -83,7 +125,7 @@ class Event:
     text: str = ""
 
 
-class HistoryStore:
+class HistoryStore(MonitoringRecords):
     def __init__(self, path: Path | str, keep_runs: int = DEFAULT_KEEP_RUNS):
         if isinstance(path, Path):
             path.parent.mkdir(parents=True, exist_ok=True)

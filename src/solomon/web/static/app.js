@@ -1,10 +1,12 @@
-// Solomon dashboard: "Verificar agora", auto-refresh when a new run lands, copy buttons.
+// Solomon dashboard: scan button, live refresh, host management, copy buttons.
 // No inline scripts (strict CSP); talks only to this same origin.
 (function () {
   "use strict";
   const csrf = document.querySelector('meta[name="csrf"]')?.content || "";
   const body = document.body;
   const pageRun = Number(body.dataset.runId || 0);
+  const pageCycle = Number(body.dataset.cycle || 0);
+  const live = body.dataset.live === "true";
   const toast = document.querySelector(".toast");
   const scanButton = document.querySelector('[data-action="scan"]');
 
@@ -14,6 +16,17 @@
     toast.hidden = false;
     clearTimeout(say.timer);
     say.timer = setTimeout(() => { toast.hidden = true; }, 3500);
+  }
+
+  async function post(url, payload) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: { "X-Solomon-CSRF": csrf, "Content-Type": "application/json" },
+      body: payload === undefined ? undefined : JSON.stringify(payload),
+    });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || String(response.status));
+    return data;
   }
 
   async function state() {
@@ -28,7 +41,7 @@
     scanButton.textContent = busy ? "VERIFICANDO…" : "VERIFICAR AGORA";
   }
 
-  // Poll fast while a scan runs, slowly otherwise (scheduled scans also refresh the page).
+  // Fast polling while a scan runs, slow otherwise. Live pages also follow monitor cycles.
   let interval = body.dataset.running === "true" || !pageRun ? 2000 : 15000;
   let timer = 0;
 
@@ -36,7 +49,9 @@
     try {
       const s = await state();
       setBusy(s.running);
-      if (s.last_run_id && s.last_run_id !== pageRun && !s.running) {
+      const newRun = s.last_run_id && s.last_run_id !== pageRun && !s.running;
+      const newCycle = live && s.last_cycle && s.last_cycle !== pageCycle && !editing();
+      if (newRun || newCycle) {
         location.reload();
         return;
       }
@@ -48,15 +63,16 @@
     timer = setTimeout(watch, interval);
   }
 
+  // Never reload while the user is typing in a form.
+  function editing() {
+    const el = document.activeElement;
+    return Boolean(el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA"));
+  }
+
   scanButton?.addEventListener("click", async () => {
     setBusy(true);
     try {
-      const response = await fetch("/api/verificar", {
-        method: "POST",
-        headers: { "X-Solomon-CSRF": csrf },
-      });
-      if (!response.ok) throw new Error(String(response.status));
-      const data = await response.json();
+      const data = await post("/api/verificar");
       say(data.started ? "Verificação iniciada." : "Já existe uma verificação em andamento.");
       interval = 2000;
       clearTimeout(timer);
@@ -64,6 +80,33 @@
     } catch (error) {
       setBusy(false);
       say("Não foi possível iniciar a verificação.");
+    }
+  });
+
+  document.querySelector('[data-action="add-host"]')?.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const fields = new FormData(form);
+    try {
+      const data = await post("/api/hosts", {
+        name: String(fields.get("name") || ""),
+        address: String(fields.get("address") || ""),
+        latency_ms: Number(fields.get("latency_ms") || 100),
+      });
+      location.href = "/hosts/" + encodeURIComponent(data.address);
+    } catch (error) {
+      say(error.message);
+    }
+  });
+
+  document.querySelector('[data-action="remove-host"]')?.addEventListener("click", async (event) => {
+    const button = event.currentTarget;
+    if (!confirm("Parar de monitorar " + button.dataset.name + "? O histórico continua guardado.")) return;
+    try {
+      await post("/api/hosts/remover", { address: button.dataset.address });
+      location.href = "/hosts";
+    } catch (error) {
+      say(error.message);
     }
   });
 

@@ -12,13 +12,14 @@ from .checks.catalog import CATEGORIES, load_catalog
 from .checks.engine import CheckEngine
 from .checks.model import Status
 from .checks.presenter import render_explain, render_table, to_dict
-from .config import ConfigManager, get_default_data_dir
+from .config import ConfigManager, get_default_config_dir, get_default_data_dir
 from .core.exceptions import ConfigurationError
 from .logging import setup_logging
 from .platform.factory import get_platform_detector
 
 PRIVILEGE_LABELS = {"Administrator": "administrador", "Standard User": "usuário padrão"}
 MIN_INTERVAL_MINUTES = 5
+MIN_MONITOR_SECONDS = 30
 
 
 def _privilege(capabilities) -> str:
@@ -84,8 +85,9 @@ def cmd_run(args) -> int:
 
     catalog = load_catalog("windows")
     engine = CheckEngine("windows", capabilities.platform, [PowerShellRunner()])
-    store = HistoryStore(Path(args.db) if args.db else get_default_data_dir() / "solomon.db")
+    store = HistoryStore(store_path(args))
     service = ScanService(store, lambda: engine.run(catalog), interval_seconds=interval * 60)
+    monitor = None if args.no_monitor else build_monitor(args, store)
 
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
     listener.bind(("127.0.0.1", args.port))  # loopback only: never reachable from the network
@@ -100,14 +102,21 @@ def cmd_run(args) -> int:
         allowed_origins=(f"http://127.0.0.1:{port}", f"http://localhost:{port}"),
         platform_label=capabilities.platform,
         privilege_label=_privilege(capabilities),
+        monitor=monitor,
     )
     url = f"http://127.0.0.1:{port}/?token={token}"
     print(f"Solomon {__version__} · painel local (somente este computador)")
     print(f"Abra: {url}")
     print(f"Verificação agora e a cada {interval} min · histórico em {store_path(args)}")
+    if monitor is not None:
+        hosts = ", ".join(f"{h.name} ({h.address})" for h in monitor.hosts()) or "nenhum"
+        print(f"Monitorando a cada {monitor.interval_seconds} s: {hosts}")
+        print(f"Lista de hosts: {monitor.hosts_path}")
     print("Ctrl+C para encerrar.", flush=True)
 
     service.start()
+    if monitor is not None:
+        monitor.start()
     if not args.no_browser:
         webbrowser.open(url)
     # Access log off: the opening URL carries the access token.
@@ -117,10 +126,35 @@ def cmd_run(args) -> int:
     try:
         uvicorn.Server(config).run(sockets=[listener])
     finally:
+        if monitor is not None:
+            monitor.stop()
         service.stop()
         store.close()
         listener.close()
     return 0
+
+
+def build_monitor(args, store):
+    """ICMP monitor; on the very first run, seeds hosts.toml with the default gateway."""
+    from .monitor.hosts import save_hosts, validate
+    from .monitor.service import MonitorService, psutil_local_metrics
+    from .platform.windows.icmp import WindowsIcmpProber
+    from .platform.windows.network import default_gateway
+
+    hosts_path = Path(args.hosts) if args.hosts else get_default_config_dir() / "hosts.toml"
+    if not hosts_path.exists():
+        gateway = default_gateway()
+        save_hosts(hosts_path, [validate("Roteador", gateway)] if gateway else [])
+    seconds = int(args.config.get("monitor.interval_seconds", 60))
+    if seconds < MIN_MONITOR_SECONDS:
+        raise ValueError(f"O intervalo mínimo do monitoramento é {MIN_MONITOR_SECONDS} s.")
+    return MonitorService(
+        store,
+        WindowsIcmpProber(),
+        hosts_path,
+        interval_seconds=seconds,
+        local_metrics=psutil_local_metrics,
+    )
 
 
 def store_path(args) -> Path:
@@ -149,6 +183,8 @@ def build_parser() -> argparse.ArgumentParser:
     run.add_argument("--port", type=int, default=0, help="Porta local (padrão: livre)")
     run.add_argument("--interval", type=int, help="Minutos entre verificações (padrão: 60)")
     run.add_argument("--no-browser", action="store_true", help="Não abrir o navegador")
+    run.add_argument("--no-monitor", action="store_true", help="Sem monitoramento de rede")
+    run.add_argument("--hosts", help=r"Arquivo de hosts (padrão: %%APPDATA%%\Solomon\hosts.toml)")
     run.add_argument("--db", help="Arquivo do histórico (padrão: %%LOCALAPPDATA%%\\Solomon)")
     run.set_defaults(func=cmd_run)
 

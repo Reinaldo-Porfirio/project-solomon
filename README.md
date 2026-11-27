@@ -27,8 +27,8 @@
 | 0. Cleanup, archive v0.2, CI | done |
 | 1. Declarative check engine (`solomon check`) | done |
 | 2. History (SQLite) and local dashboard (`solomon run`) | done |
-| 3. Network monitoring (ICMP) | next |
-| 4. Zabbix integration | planned |
+| 3. Network monitoring (ICMP) | done |
+| 4. Zabbix integration | next |
 | 5. SNMP | planned |
 | 6. HTML report and release | planned |
 

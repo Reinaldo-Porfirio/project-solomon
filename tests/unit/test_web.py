@@ -144,7 +144,7 @@ def test_state_api():
     client, _ = build()
     login(client)
     data = client.get("/api/estado").json()
-    assert data == {"running": False, "last_run_id": 2, "last_error": ""}
+    assert data == {"running": False, "last_run_id": 2, "last_error": "", "last_cycle": 0}
 
 
 def test_scan_requires_csrf_and_same_origin():
